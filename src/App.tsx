@@ -22,25 +22,49 @@ type AppStage = 'landing' | 'teacher-upload' | 'teacher-review' | 'student-view'
 
 function AppContent() {
   const { user, profile, loading, logout } = useAppContext();
-  const [currentStage, setCurrentStage] = useState<AppStage>('landing');
-  const [prevUserId, setPrevUserId] = useState<string | null>(null);
+
+  // Restore previous stage only for the active browser tab session
+  const [currentStage, setCurrentStage] = useState<AppStage>(() => {
+    try {
+      const saved = sessionStorage.getItem('mindmerge_app_stage');
+      if (saved && ['landing', 'teacher-upload', 'teacher-review', 'student-view', '404'].includes(saved)) {
+        return saved as AppStage;
+      }
+    } catch {}
+    return 'landing';
+  });
+
+  const [devStageOverride, setDevStageOverride] = useState(false);
+  const [prevUserId, setPrevUserId] = useState<string | null>(() => (user && profile ? user.id : null));
+
+  const setStageAndPersist = (stage: AppStage) => {
+    setCurrentStage(stage);
+    try {
+      sessionStorage.setItem('mindmerge_app_stage', stage);
+    } catch {}
+  };
 
   useEffect(() => {
     if (loading) return;
     const currentId = user?.id || null;
-    if (currentId !== prevUserId) {
+    if (currentId && profile && currentId !== prevUserId) {
       setPrevUserId(currentId);
-      if (user && profile) {
-        setCurrentStage(profile.role === 'teacher' ? 'teacher-upload' : 'student-view');
-      } else if (!user) {
-        setCurrentStage('landing');
+      setDevStageOverride(false);
+      setStageAndPersist(profile.role === 'teacher' ? 'teacher-upload' : 'student-view');
+    } else if (!currentId) {
+      if (prevUserId !== null) {
+        setPrevUserId(null);
+      }
+      if (!devStageOverride && currentStage !== 'landing' && currentStage !== '404') {
+        setStageAndPersist('landing');
       }
     }
-  }, [user, profile, loading, prevUserId]);
+  }, [user, profile, loading, prevUserId, devStageOverride, currentStage]);
 
   const handleLogout = async () => {
+    setDevStageOverride(false);
     await logout();
-    setCurrentStage('landing');
+    setStageAndPersist('landing');
   };
 
   const stages: { key: AppStage; label: string; icon: React.ReactNode }[] = [
@@ -53,20 +77,20 @@ function AppContent() {
 
   return (
     <div className="page-shell min-h-screen">
-      <Suspense fallback={<div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400 font-sans"><div className="w-6 h-6 border-2 border-slate-700 border-t-lagoon-500 rounded-full animate-spin mr-3"></div>Loading workspace...</div>}>
+      <Suspense fallback={<ScreenLoader message="Loading Workspace..." submessage="Preparing notes, models, and study aids" />}>
         <AnimatePresence mode="wait">
           {currentStage === 'landing' && (
             <ErrorBoundary key="landing">
               <LandingPage
-                onSelectRole={(role) => setCurrentStage(role === 'teacher' ? 'teacher-upload' : 'student-view')}
+                onSelectRole={(role) => setStageAndPersist(role === 'teacher' ? 'teacher-upload' : 'student-view')}
               />
             </ErrorBoundary>
           )}
           {currentStage === 'teacher-upload' && (
             <ErrorBoundary key="teacher-upload">
               <TeacherDashboard
-                onGenerate={() => setCurrentStage('teacher-review')}
-                onPublishDirectly={() => setCurrentStage('student-view')}
+                onGenerate={() => setStageAndPersist('teacher-review')}
+                onPublishDirectly={() => setStageAndPersist('student-view')}
                 onLogout={handleLogout}
               />
             </ErrorBoundary>
@@ -74,8 +98,8 @@ function AppContent() {
           {currentStage === 'teacher-review' && (
             <ErrorBoundary key="teacher-review">
               <TeacherReview
-                onPublish={() => setCurrentStage('student-view')}
-                onBack={() => setCurrentStage('teacher-upload')}
+                onPublish={() => setStageAndPersist('student-view')}
+                onBack={() => setStageAndPersist('teacher-upload')}
               />
             </ErrorBoundary>
           )}
@@ -89,7 +113,7 @@ function AppContent() {
           {currentStage === '404' && (
             <ErrorBoundary key="404">
               <NotFoundPage
-                onBackToHome={() => setCurrentStage('landing')}
+                onBackToHome={() => setStageAndPersist('landing')}
               />
             </ErrorBoundary>
           )}
@@ -102,7 +126,10 @@ function AppContent() {
           {stages.map((s) => (
             <button
               key={s.key}
-              onClick={() => setCurrentStage(s.key)}
+              onClick={() => {
+                setDevStageOverride(true);
+                setStageAndPersist(s.key);
+              }}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-full transition-all duration-200 ${currentStage === s.key
                 ? 'bg-[#684736] text-white shadow-md'
                 : 'text-[#6D6056] hover:bg-[#F5EFE6] hover:text-[#2C1A12]'

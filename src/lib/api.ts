@@ -12,8 +12,8 @@ export interface GenerateRequest {
   prompt: string;
   /** Optional source material to process */
   context?: string;
-  /** Content type: 'master-note' | 'quiz' | 'flashcards' | 'summary' | 'pdf-analysis' | 'important-questions' */
-  type?: 'master-note' | 'quiz' | 'flashcards' | 'summary' | 'pdf-analysis' | 'important-questions';
+  /** Content type: 'master-note' | 'quiz' | 'flashcards' | 'summary' | 'pdf-analysis' | 'important-questions' | 'chat' */
+  type?: 'master-note' | 'quiz' | 'flashcards' | 'summary' | 'pdf-analysis' | 'important-questions' | 'chat';
 }
 
 export interface GenerateResponse {

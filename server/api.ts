@@ -21,9 +21,13 @@ const app = express();
 app.use(express.json({ limit: '2mb' }));
 
 // ─── Validate API Key ─────────────────────────────────────────
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY?.trim();
+const isValidGeminiKey =
+  !!GEMINI_API_KEY &&
+  GEMINI_API_KEY !== 'MY_GEMINI_API_KEY' &&
+  GEMINI_API_KEY !== 'YOUR_GEMINI_API_KEY_HERE';
 
-if (!GEMINI_API_KEY || GEMINI_API_KEY === 'MY_GEMINI_API_KEY') {
+if (!isValidGeminiKey) {
   console.warn(
     '\n⚠️  GEMINI_API_KEY is not set or is a placeholder.\n' +
     '   AI features will return mock responses.\n' +
@@ -33,7 +37,7 @@ if (!GEMINI_API_KEY || GEMINI_API_KEY === 'MY_GEMINI_API_KEY') {
 
 // ─── Initialize Gemini Client ─────────────────────────────────
 let genai: GoogleGenAI | null = null;
-if (GEMINI_API_KEY && GEMINI_API_KEY !== 'MY_GEMINI_API_KEY') {
+if (isValidGeminiKey && GEMINI_API_KEY) {
   genai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
 }
 
@@ -94,7 +98,7 @@ app.post('/api/generate', async (req, res) => {
     // If no API key, return a helpful mock response
     if (!genai) {
       res.json({
-        content: getMockResponse(type, context),
+        content: getMockResponse(type, context, prompt),
         model: 'mock',
         warning: 'AI is running in mock mode. Set GEMINI_API_KEY in .env to enable real generation.',
       });
@@ -172,16 +176,55 @@ Return STRICTLY a JSON array of objects in the following structure, with NO mark
     case 'summary':
       return `You are an expert educator. Create a concise summary of the following material, highlighting the most important concepts, definitions, and relationships.`;
 
+    case 'chat':
+      return `You are an encouraging, world-class AI Study Tutor in MindMerge AI.
+Your mission is to help the student learn deeply, retain concepts, and succeed academically.
+Guidelines:
+1. If study materials or notes are provided in the context, refer to them directly while answering.
+2. Structure your response with clean GitHub-flavored Markdown: bold key terms, use bullet points for lists, and concise math/code blocks if applicable.
+3. If the student asks for an analogy, provide an intuitive, memorable real-world analogy.
+4. Keep the tone inspiring, professional, and friendly.
+5. End with a short engaging check question or invitation for further questions.`;
+
     default:
       return '';
   }
 }
 
 // ─── Mock Responses (when API key is not configured) ─────────
-function getMockResponse(type?: string, context?: string): string {
+function getMockResponse(type?: string, context?: string, prompt?: string): string {
   const subjectHint = context?.substring(0, 100) || 'the provided material';
 
   switch (type) {
+    case 'chat': {
+      const p = (prompt || '').toLowerCase();
+      if (p.includes('analogy')) {
+        return `💡 **Intuitive Analogy**
+
+Think of this concept like learning a musical instrument:
+1. **Inputs & Action**: You press keys with varying pressure (inputs and weights).
+2. **Hearing the Error**: If a chord is sour, your ear immediately senses the difference from harmony (loss function).
+3. **Adjusting Technique**: You trace which fingers made the mistake and adjust your posture (gradient feedback).
+4. **Practice & Mastery**: Over repeated rehearsals, your muscle memory converges on flawless melody!`;
+      }
+      if (p.includes('summary') || p.includes('summarize')) {
+        return `📝 **Key Takeaways & Summary**
+
+Here are the central points from ${subjectHint}:
+• **Foundational Principle**: Builds understanding from core axioms to real-world applications.
+• **Core Mechanism**: Combines parameters systematically to minimize errors and maximize performance.
+• **Application**: Essential in modern computation, automated workflows, and problem solving.`;
+      }
+      return `🎓 **AI Study Tutor**
+
+Here is a breakdown of your question based on the material:
+
+• **Core Explanation**: The topic centers on establishing clear mathematical and conceptual rules that let us model complex real-world relationships.
+• **Key Takeaway**: Understanding the underlying mechanisms enables better problem solving and pattern recognition.
+
+Would you like me to generate a practice quiz or explain a specific equation?`;
+    }
+
     case 'pdf-analysis':
       return `🏆 PDF ANALYSIS — AI Generated\n\nThis is an AI-analyzed and structured note synthesized from the uploaded PDF document.\n\n1. Extracted Concept Highlights\n• Structured summary of the core topics found in the document.\n• Thorough analysis of the formulas, definitions, and theorems.\n\n2. Quality Evaluation\n• The uploaded material covers essential computer science and engineering paradigms.\n\nRATING: 4.8`;
 

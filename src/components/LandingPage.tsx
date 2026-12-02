@@ -134,14 +134,15 @@ export default function LandingPage({ onSelectRole }: LandingPageProps) {
 
     try {
       if (authMode === 'login') {
-        const { error: err } = await login(email, password);
+        const { error: err, role } = await login(email, password);
         if (err) {
           setError(err.message || 'Invalid login credentials');
           trackEvent('login_failed', { error: err.message || 'Invalid credentials' });
         } else {
+          const targetRole = role || modalRole;
           setShowAuthModal(false);
-          trackEvent('login_success', { role: modalRole });
-          onSelectRole(modalRole);
+          trackEvent('login_success', { role: targetRole });
+          onSelectRole(targetRole);
         }
       } else {
         const { error: err } = await signup(email, password, name, modalRole);
