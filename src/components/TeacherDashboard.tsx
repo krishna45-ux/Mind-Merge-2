@@ -1,12 +1,92 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Bell, Home, Folder, Settings, FileText, UploadCloud, FileType2, FileText as FileWord, Menu, X, Sparkles, Upload, CheckCircle2, LogOut, Star, Coins, Bot, ChevronDown, TrendingUp, Award, BookOpen } from 'lucide-react';
+import { 
+  Bell, Home, Folder, Settings, FileText, UploadCloud, FileType2, 
+  Menu, X, Sparkles, Upload, CheckCircle2, LogOut, Star, Coins, 
+  Bot, ChevronDown, TrendingUp, Award, BookOpen, Plus, Trash2, 
+  Download, Check, Users 
+} from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { trackEvent } from '../lib/analytics';
 import { extractTextFromPdf } from '../utils/pdfExtractor';
 import { generateContent } from '../lib/api';
 
+export interface TeacherClass {
+  id: string;
+  code: string;
+  name: string;
+  subjectId: string;
+  semester: string;
+  studentCount: number;
+}
+
+export interface TeacherResource {
+  id: string;
+  title: string;
+  category: 'syllabus' | 'slides' | 'notes' | 'exam';
+  subjectId: string;
+  fileName: string;
+  size: string;
+  dateAdded: string;
+}
+
+const DEFAULT_CLASSES: TeacherClass[] = [
+  {
+    id: 'cls-1',
+    code: 'CS 401',
+    name: 'Artificial Intelligence Systems',
+    subjectId: 'cs-ai',
+    semester: 'Fall Semester 2026',
+    studentCount: 45,
+  },
+  {
+    id: 'cls-2',
+    code: 'CS 405',
+    name: 'Machine Learning & Deep Neural Networks',
+    subjectId: 'cs-ml',
+    semester: 'Fall Semester 2026',
+    studentCount: 38,
+  },
+  {
+    id: 'cls-3',
+    code: 'CS 202',
+    name: 'Data Structures & Algorithms',
+    subjectId: 'cs-ds',
+    semester: 'Spring Semester 2026',
+    studentCount: 52,
+  },
+];
+
+const DEFAULT_RESOURCES: TeacherResource[] = [
+  {
+    id: 'res-1',
+    title: 'Neural Networks Syllabus & Grading Rubric',
+    category: 'syllabus',
+    subjectId: 'cs-ai',
+    fileName: 'Neural_Networks_Syllabus.pdf',
+    size: '2.4 MB',
+    dateAdded: '2 days ago',
+  },
+  {
+    id: 'res-2',
+    title: 'Week 1: Introduction to Perceptrons & Backpropagation Slides',
+    category: 'slides',
+    subjectId: 'cs-ai',
+    fileName: 'Week_1_Intro_Slides.pptx',
+    size: '5.1 MB',
+    dateAdded: '1 week ago',
+  },
+  {
+    id: 'res-3',
+    title: 'Supervised Learning Comprehensive Exam Review Pack',
+    category: 'exam',
+    subjectId: 'cs-ml',
+    fileName: 'Supervised_Learning_Exam_Guide.pdf',
+    size: '3.2 MB',
+    dateAdded: '2 weeks ago',
+  },
+];
 
 interface TeacherDashboardProps {
   onGenerate: () => void;
@@ -15,7 +95,7 @@ interface TeacherDashboardProps {
 }
 
 export default function TeacherDashboard({ onGenerate, onPublishDirectly, onLogout }: TeacherDashboardProps) {
-  const { subjects, notes, teacher, addNote, addCoins, getAiRating, generateMasterNote } = useAppContext();
+  const { subjects, notes, teacher, profile, updateUserProfile, addNote, addCoins, getAiRating, generateMasterNote } = useAppContext();
 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [dashboardTab, setDashboardTab] = useState('ai-generation');
@@ -34,6 +114,71 @@ export default function TeacherDashboard({ onGenerate, onPublishDirectly, onLogo
   // AI Rating Modal
   const [aiRatingModal, setAiRatingModal] = useState<{ open: boolean; rating: number; coins: number }>({ open: false, rating: 0, coins: 0 });
 
+  // Class management state
+  const [classes, setClasses] = useState<TeacherClass[]>(() => {
+    try {
+      const saved = localStorage.getItem('mindmerge_teacher_classes');
+      return saved ? JSON.parse(saved) : DEFAULT_CLASSES;
+    } catch {
+      return DEFAULT_CLASSES;
+    }
+  });
+  const [showCreateClassModal, setShowCreateClassModal] = useState(false);
+  const [newClassCode, setNewClassCode] = useState('');
+  const [newClassName, setNewClassName] = useState('');
+  const [newClassSubject, setNewClassSubject] = useState(subjects[0]?.id ?? '');
+  const [newClassSemester, setNewClassSemester] = useState('Fall Semester 2026');
+  const [newClassStudents, setNewClassStudents] = useState('35');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('mindmerge_teacher_classes', JSON.stringify(classes));
+    } catch {}
+  }, [classes]);
+
+  // Resource library state
+  const [resources, setResources] = useState<TeacherResource[]>(() => {
+    try {
+      const saved = localStorage.getItem('mindmerge_teacher_resources');
+      return saved ? JSON.parse(saved) : DEFAULT_RESOURCES;
+    } catch {
+      return DEFAULT_RESOURCES;
+    }
+  });
+  const [showUploadResourceModal, setShowUploadResourceModal] = useState(false);
+  const [newResourceTitle, setNewResourceTitle] = useState('');
+  const [newResourceCategory, setNewResourceCategory] = useState<'syllabus' | 'slides' | 'notes' | 'exam'>('syllabus');
+  const [newResourceSubject, setNewResourceSubject] = useState(subjects[0]?.id ?? '');
+  const [newResourceFileName, setNewResourceFileName] = useState('');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('mindmerge_teacher_resources', JSON.stringify(resources));
+    } catch {}
+  }, [resources]);
+
+  // Settings form state
+  const [settingName, setSettingName] = useState(profile?.name || teacher.name);
+  const [settingEmail, setSettingEmail] = useState(profile?.email || 'anjali.sharma@university.edu');
+  const [settingAvatar, setSettingAvatar] = useState(profile?.avatar || teacher.avatar);
+  const [isSavingSettings, setIsSavingSettings] = useState(false);
+
+  useEffect(() => {
+    if (profile) {
+      setSettingName(profile.name || teacher.name);
+      setSettingEmail(profile.email || 'anjali.sharma@university.edu');
+      setSettingAvatar(profile.avatar || teacher.avatar);
+    }
+  }, [profile, teacher]);
+
+  const AVAILABLE_AVATARS = [
+    { label: 'Dr. Anjali', path: '/avatars/anjali.svg' },
+    { label: 'Prof. Meera', path: '/avatars/meera.svg' },
+    { label: 'Prof. Raghav', path: '/avatars/raghav.svg' },
+    { label: 'Dr. Sunita', path: '/avatars/sunita.svg' },
+    { label: 'Arjun', path: '/avatars/arjun.svg' },
+  ];
+
   // File Upload State
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [pdfData, setPdfData] = useState<string>('');
@@ -44,8 +189,13 @@ export default function TeacherDashboard({ onGenerate, onPublishDirectly, onLogo
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileChange = async (file: File) => {
-    if (file.type !== 'application/pdf') {
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
       showToast('Only PDF files are supported currently');
+      return;
+    }
+    if (file.size > 50 * 1024 * 1024) {
+      showToast('PDF must be 50MB or smaller');
       return;
     }
 
@@ -60,9 +210,13 @@ export default function TeacherDashboard({ onGenerate, onPublishDirectly, onLogo
 
       const reader = new FileReader();
       reader.onload = (e) => {
-        const base64 = e.target?.result as string;
+        const base64 = (e.target?.result as string) || '';
         setPdfData(base64);
-        showToast('PDF loaded successfully!');
+        showToast('PDF ready to upload!');
+        setIsExtracting(false);
+      };
+      reader.onerror = () => {
+        showToast('Failed to read PDF file');
         setIsExtracting(false);
       };
       reader.readAsDataURL(file);
@@ -115,51 +269,59 @@ export default function TeacherDashboard({ onGenerate, onPublishDirectly, onLogo
     showToast('AI is analyzing PDF notes...');
 
     try {
-      const aiResponse = await generateContent({
-        prompt: `Analyze the notes from the document titled "${rawTitle}". Provide a summary/study guide and rate its quality.`,
-        context: finalContent,
-        type: 'pdf-analysis'
-      });
+      try {
+        const aiResponse = await generateContent({
+          prompt: `Analyze the notes from the document titled "${rawTitle}". Provide a summary/study guide and rate its quality.`,
+          context: finalContent,
+          type: 'pdf-analysis'
+        });
 
-      if (aiResponse && aiResponse.content) {
-        const ratingMatch = aiResponse.content.match(/RATING:\s*([0-5](?:\.\d+)?)/i);
-        if (ratingMatch) {
-          rating = parseFloat(ratingMatch[1]);
+        if (aiResponse && aiResponse.content) {
+          const ratingMatch = aiResponse.content.match(/RATING:\s*([0-5](?:\.\d+)?)/i);
+          if (ratingMatch) {
+            rating = parseFloat(ratingMatch[1]);
+          }
+          // Extract note content - remove the RATING line from the end if it's there
+          finalContent = aiResponse.content.replace(/RATING:\s*[0-5](?:\.\d+)?/i, '').trim();
         }
-        // Extract note content - remove the RATING line from the end if it's there
-        finalContent = aiResponse.content.replace(/RATING:\s*[0-5](?:\.\d+)?/i, '').trim();
+      } catch (err) {
+        console.error('AI Analysis failed, falling back to original content:', err);
+        showToast('AI Analysis failed. Uploading raw content instead.');
       }
-    } catch (err) {
-      console.error('AI Analysis failed, falling back to original content:', err);
-      showToast('AI Analysis failed. Uploading raw content instead.');
+
+      const coinsEarned = Math.round(rating * 10);
+
+      const uploadResult = await addNote({
+        title: rawTitle,
+        content: finalContent,
+        subjectId: rawSubject,
+        authorName: teacher.name,
+        authorRole: 'teacher',
+        authorAvatar: teacher.avatar,
+        type: 'raw',
+        aiRating: rating,
+        studentRatings: [],
+        keywords: rawKeywords.split(',').map((k) => k.trim().toLowerCase()).filter(Boolean),
+        pdfData: pdfData || undefined,
+        pdfName: selectedFile ? selectedFile.name : undefined,
+        pdfFile: selectedFile || undefined,
+      });
+      await addCoins(coinsEarned);
+      trackEvent('teacher_upload_note', { subjectId: rawSubject, aiRating: rating, coinsEarned });
+      setAiRatingModal({ open: true, rating, coins: coinsEarned });
+      if (uploadResult.warning) {
+        showToast(`Saved locally only: ${uploadResult.warning}`);
+      } else if (selectedFile && uploadResult.pdfUploadedToStorage) {
+        showToast('PDF uploaded to cloud storage & saved!');
+      }
+      setRawTitle('');
+      setRawKeywords('');
+      setSelectedFile(null);
+      setPdfData('');
+      setExtractedPdfText('');
     } finally {
       setIsAnalyzing(false);
     }
-
-    const coinsEarned = Math.round(rating * 10);
-
-    addNote({
-      title: rawTitle,
-      content: finalContent,
-      subjectId: rawSubject,
-      authorName: teacher.name,
-      authorRole: 'teacher',
-      authorAvatar: teacher.avatar,
-      type: 'raw',
-      aiRating: rating,
-      studentRatings: [],
-      keywords: rawKeywords.split(',').map((k) => k.trim().toLowerCase()).filter(Boolean),
-      pdfData: pdfData || undefined,
-      pdfName: selectedFile ? selectedFile.name : undefined,
-    });
-    addCoins(coinsEarned);
-    trackEvent('teacher_upload_note', { subjectId: rawSubject, aiRating: rating, coinsEarned });
-    setAiRatingModal({ open: true, rating, coins: coinsEarned });
-    setRawTitle('');
-    setRawKeywords('');
-    setSelectedFile(null);
-    setPdfData('');
-    setExtractedPdfText('');
   };
 
   const handleGenerateMaster = async () => {
@@ -175,6 +337,88 @@ export default function TeacherDashboard({ onGenerate, onPublishDirectly, onLogo
       showToast('Failed to generate master note. Please try again.');
     } finally {
       setIsGenerating(false);
+    }
+  };
+
+  const handleCreateClass = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newClassName.trim() || !newClassCode.trim()) {
+      showToast('Please provide both class code and class name');
+      return;
+    }
+    const newClass: TeacherClass = {
+      id: `cls-${Date.now()}`,
+      code: newClassCode.trim().toUpperCase(),
+      name: newClassName.trim(),
+      subjectId: newClassSubject,
+      semester: newClassSemester.trim() || 'Fall Semester 2026',
+      studentCount: parseInt(newClassStudents, 10) || 30,
+    };
+    setClasses((prev) => [newClass, ...prev]);
+    setShowCreateClassModal(false);
+    setNewClassCode('');
+    setNewClassName('');
+    showToast(`Class "${newClass.code}" created successfully!`);
+  };
+
+  const handleDeleteClass = (id: string, name: string) => {
+    setClasses((prev) => prev.filter((c) => c.id !== id));
+    showToast(`Class "${name}" removed.`);
+  };
+
+  const handleCreateResource = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newResourceTitle.trim()) {
+      showToast('Please enter a resource title');
+      return;
+    }
+    const fileBase = newResourceFileName.trim() || `${newResourceTitle.replace(/\s+/g, '_')}.pdf`;
+    const newRes: TeacherResource = {
+      id: `res-${Date.now()}`,
+      title: newResourceTitle.trim(),
+      category: newResourceCategory,
+      subjectId: newResourceSubject,
+      fileName: fileBase,
+      size: `${(Math.random() * 3 + 1.2).toFixed(1)} MB`,
+      dateAdded: 'Just now',
+    };
+    setResources((prev) => [newRes, ...prev]);
+    setShowUploadResourceModal(false);
+    setNewResourceTitle('');
+    setNewResourceFileName('');
+    showToast('Resource added to library!');
+  };
+
+  const handleDeleteResource = (id: string, title: string) => {
+    setResources((prev) => prev.filter((r) => r.id !== id));
+    showToast(`Resource "${title}" removed.`);
+  };
+
+  const handleDownloadResource = (res: TeacherResource) => {
+    const element = document.createElement("a");
+    const file = new Blob([`MindMerge Educational Resource: ${res.title}\nCategory: ${res.category}\nSubject: ${res.subjectId}\nDate: ${new Date().toLocaleDateString()}`], {type: 'text/plain'});
+    element.href = URL.createObjectURL(file);
+    element.download = res.fileName;
+    document.body.appendChild(element);
+    element.click();
+    document.body.removeChild(element);
+    showToast(`Downloading "${res.fileName}"...`);
+  };
+
+  const handleSaveSettings = async () => {
+    setIsSavingSettings(true);
+    try {
+      await updateUserProfile({
+        name: settingName.trim() || teacher.name,
+        email: settingEmail.trim(),
+        avatar: settingAvatar,
+      });
+      showToast('Profile and settings updated successfully!');
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to save settings.');
+    } finally {
+      setIsSavingSettings(false);
     }
   };
 
@@ -745,11 +989,13 @@ export default function TeacherDashboard({ onGenerate, onPublishDirectly, onLogo
                                     {n.pdfData && (
                                       <a
                                         href={n.pdfData}
-                                        download={n.pdfName || 'document.pdf'}
+                                        target={n.pdfData.startsWith('http') ? '_blank' : undefined}
+                                        rel={n.pdfData.startsWith('http') ? 'noreferrer' : undefined}
+                                        download={n.pdfData.startsWith('data:') ? (n.pdfName || 'document.pdf') : undefined}
                                         onClick={(e) => e.stopPropagation()}
-                                        className="inline-flex items-center gap-1 text-xs text-lagoon-500 hover:text-lagoon-600 font-bold"
+                                        className="inline-flex items-center gap-1 text-xs text-[#C26D43] hover:text-[#9F512B] font-bold"
                                       >
-                                        <FileText className="w-3.5 h-3.5" /> PDF Attachment
+                                        <FileText className="w-3.5 h-3.5" /> {n.pdfName || 'PDF Attachment'}
                                       </a>
                                     )}
                                   </div>
@@ -783,87 +1029,531 @@ export default function TeacherDashboard({ onGenerate, onPublishDirectly, onLogo
 
           {/* ─── Classes tab ───── */}
           {activeTab === 'classes' && (
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="max-w-5xl mx-auto mesh-card rounded-[2rem] shadow-[0_24px_80px_rgba(15,23,42,0.1)] border border-white/70 p-6 md:p-10">
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="max-w-5xl mx-auto bg-white rounded-3xl shadow-sm border border-[#EDE4D8] p-6 md:p-10">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-                <h2 className="text-2xl font-bold text-slate-800">My Classes</h2>
-                <button onClick={() => showToast('Class created successfully')} className="bg-lagoon-500 hover:bg-lagoon-500/90 text-white px-5 py-2.5 rounded-xl font-semibold text-sm transition-colors shadow-sm hover:shadow-md active:scale-95">+ Create New Class</button>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="border border-slate-200 rounded-2xl p-6 hover:border-lagoon-300 hover:shadow-md hover:-translate-y-1 transition-all duration-300 cursor-pointer group bg-gradient-to-br from-white to-slate-50/50 relative overflow-hidden">
-                  <div className="absolute top-0 right-0 w-24 h-24 bg-lagoon-500/5 rounded-bl-full -mr-4 -mt-4 transition-transform group-hover:scale-110"></div>
-                  <div className="w-12 h-12 bg-lagoon-500/10 text-lagoon-500 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform relative z-10"><BookOpen className="w-6 h-6" /></div>
-                  <h3 className="text-lg font-bold text-slate-800 group-hover:text-lagoon-500 transition-colors relative z-10">CS 401: Artificial Intelligence</h3>
-                  <p className="text-slate-500 text-sm mt-2 font-medium relative z-10">45 Students &bull; Fall Semester</p>
+                <div>
+                  <h2 className="font-serif text-2xl font-bold text-[#2C1A12]">My Classes</h2>
+                  <p className="text-sm text-[#8A7D73] mt-1">Manage your academic sections, enrolled students, and course-linked materials.</p>
                 </div>
-                <div className="border border-slate-200 rounded-2xl p-6 hover:border-emerald-300 hover:shadow-md hover:-translate-y-1 transition-all duration-300 cursor-pointer group bg-gradient-to-br from-white to-slate-50/50 relative overflow-hidden">
-                  <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-50 rounded-bl-full -mr-4 -mt-4 transition-transform group-hover:scale-110"></div>
-                  <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform relative z-10"><BookOpen className="w-6 h-6" /></div>
-                  <h3 className="text-lg font-bold text-slate-800 group-hover:text-emerald-700 transition-colors relative z-10">CS 405: Machine Learning</h3>
-                  <p className="text-slate-500 text-sm mt-2 font-medium relative z-10">32 Students &bull; Fall Semester</p>
-                </div>
+                <button
+                  onClick={() => setShowCreateClassModal(true)}
+                  className="bg-[#684736] hover:bg-[#58392B] text-white px-5 py-2.5 rounded-xl font-semibold text-sm transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer shrink-0"
+                >
+                  <Plus className="w-4 h-4" /> Create New Class
+                </button>
               </div>
+
+              {classes.length === 0 ? (
+                <div className="text-center py-16 bg-[#FAF7F2] rounded-2xl border border-dashed border-[#EDE4D8]">
+                  <BookOpen className="w-12 h-12 text-[#C26D43] mx-auto mb-3 opacity-60" />
+                  <p className="font-serif text-lg font-bold text-[#2C1A12]">No classes registered yet</p>
+                  <p className="text-sm text-[#8A7D73] mt-1 mb-5">Create a class section to organize your notes and student cohorts.</p>
+                  <button
+                    onClick={() => setShowCreateClassModal(true)}
+                    className="bg-[#684736] hover:bg-[#58392B] text-white px-4 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer"
+                  >
+                    + Add Your First Class
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {classes.map((cls) => {
+                    const subjectObj = subjects.find((s) => s.id === cls.subjectId);
+                    const noteCount = subjectNotesCount(cls.subjectId);
+                    return (
+                      <div
+                        key={cls.id}
+                        className="border border-[#EDE4D8] rounded-2xl p-6 hover:border-[#C26D43]/40 hover:shadow-md transition-all duration-300 bg-gradient-to-br from-white to-[#FAF7F2]/60 relative overflow-hidden group flex flex-col justify-between"
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-3">
+                            <span className="px-2.5 py-1 bg-[#F5EFE6] text-[#C26D43] rounded-lg text-xs font-bold border border-[#E5DACB]">
+                              {cls.code}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              {subjectObj && (
+                                <span className="text-[11px] font-semibold text-[#8A7D73] bg-[#FAF7F2] px-2.5 py-0.5 rounded-md border border-[#EDE4D8]">
+                                  {subjectObj.name}
+                                </span>
+                              )}
+                              <button
+                                onClick={() => handleDeleteClass(cls.id, cls.name)}
+                                title="Remove class"
+                                className="text-[#8A7D73] hover:text-rose-600 p-1 rounded-lg hover:bg-rose-50 transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+
+                          <h3 className="font-serif text-lg font-bold text-[#2C1A12] group-hover:text-[#C26D43] transition-colors">
+                            {cls.name}
+                          </h3>
+
+                          <div className="flex items-center gap-3 text-xs text-[#8A7D73] font-medium mt-3">
+                            <span className="flex items-center gap-1.5">
+                              <Users className="w-3.5 h-3.5 text-[#C26D43]" />
+                              {cls.studentCount} Students
+                            </span>
+                            <span>&bull;</span>
+                            <span>{cls.semester}</span>
+                          </div>
+                        </div>
+
+                        <div className="mt-6 pt-4 border-t border-[#EDE4D8] flex items-center justify-between">
+                          <span className="text-xs text-[#8A7D73] font-medium">
+                            {noteCount} {noteCount === 1 ? 'study note' : 'study notes'} uploaded
+                          </span>
+                          <button
+                            onClick={() => {
+                              setSelectedSubject(cls.subjectId);
+                              setActiveTab('dashboard');
+                              showToast(`Switched to ${cls.code} notes`);
+                            }}
+                            className="text-xs font-bold text-[#684736] hover:text-[#C26D43] flex items-center gap-1 hover:underline cursor-pointer"
+                          >
+                            Manage Notes &rarr;
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Create Class Modal */}
+              <AnimatePresence>
+                {showCreateClassModal && (
+                  <div className="fixed inset-0 z-[70] flex items-center justify-center px-4">
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      onClick={() => setShowCreateClassModal(false)}
+                      className="absolute inset-0 bg-[#2C1A12]/40 backdrop-blur-sm"
+                    />
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                      className="relative bg-white rounded-3xl shadow-2xl border border-[#EDE4D8] p-6 md:p-8 max-w-lg w-full"
+                    >
+                      <div className="flex items-center justify-between mb-6">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 bg-[#F5EFE6] rounded-xl flex items-center justify-center text-[#C26D43]">
+                            <BookOpen className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <h3 className="font-serif text-xl font-bold text-[#2C1A12]">Create New Class</h3>
+                            <p className="text-xs text-[#8A7D73]">Add an academic class section to your faculty roster.</p>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => setShowCreateClassModal(false)}
+                          className="text-[#8A7D73] hover:text-[#2C1A12] p-1.5 rounded-lg hover:bg-[#FAF7F2]"
+                        >
+                          <X className="w-5 h-5" />
+                        </button>
+                      </div>
+
+                      <form onSubmit={handleCreateClass} className="space-y-4">
+                        <div className="grid grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-xs font-bold text-[#6D6056] uppercase tracking-wider mb-1.5">
+                              Course Code *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              placeholder="e.g. CS 402"
+                              value={newClassCode}
+                              onChange={(e) => setNewClassCode(e.target.value)}
+                              className="w-full px-3.5 py-2.5 rounded-xl border border-[#EDE4D8] bg-[#FAF7F2] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C26D43]/20 focus:border-[#C26D43] text-sm text-[#2C1A12] font-semibold"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-[#6D6056] uppercase tracking-wider mb-1.5">
+                              Subject Category
+                            </label>
+                            <select
+                              value={newClassSubject}
+                              onChange={(e) => setNewClassSubject(e.target.value)}
+                              className="w-full px-3.5 py-2.5 rounded-xl border border-[#EDE4D8] bg-[#FAF7F2] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C26D43]/20 focus:border-[#C26D43] text-sm text-[#2C1A12]"
+                            >
+                              {subjects.map((sub) => (
+                                <option key={sub.id} value={sub.id}>
+                                  {sub.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-[#6D6056] uppercase tracking-wider mb-1.5">
+                            Class Name *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="e.g. Cloud Computing & Distributed Systems"
+                            value={newClassName}
+                            onChange={(e) => setNewClassName(e.target.value)}
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-[#EDE4D8] bg-[#FAF7F2] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C26D43]/20 focus:border-[#C26D43] text-sm text-[#2C1A12]"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-xs font-bold text-[#6D6056] uppercase tracking-wider mb-1.5">
+                              Semester
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="Fall Semester 2026"
+                              value={newClassSemester}
+                              onChange={(e) => setNewClassSemester(e.target.value)}
+                              className="w-full px-3.5 py-2.5 rounded-xl border border-[#EDE4D8] bg-[#FAF7F2] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C26D43]/20 focus:border-[#C26D43] text-sm text-[#2C1A12]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-[#6D6056] uppercase tracking-wider mb-1.5">
+                              Enrolled Students
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              max="300"
+                              value={newClassStudents}
+                              onChange={(e) => setNewClassStudents(e.target.value)}
+                              className="w-full px-3.5 py-2.5 rounded-xl border border-[#EDE4D8] bg-[#FAF7F2] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C26D43]/20 focus:border-[#C26D43] text-sm text-[#2C1A12]"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="pt-4 flex items-center justify-end gap-3 border-t border-[#EDE4D8]">
+                          <button
+                            type="button"
+                            onClick={() => setShowCreateClassModal(false)}
+                            className="px-4 py-2.5 rounded-xl border border-[#EDE4D8] text-sm font-semibold text-[#6D6056] hover:bg-[#FAF7F2] transition-colors cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            className="bg-[#684736] hover:bg-[#58392B] text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-all shadow-md cursor-pointer"
+                          >
+                            Create Class
+                          </button>
+                        </div>
+                      </form>
+                    </motion.div>
+                  </div>
+                )}
+              </AnimatePresence>
             </motion.div>
           )}
 
           {/* ─── Resources tab ───── */}
           {activeTab === 'resources' && (
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="max-w-5xl mx-auto mesh-card rounded-[2rem] shadow-[0_24px_80px_rgba(15,23,42,0.1)] border border-white/70 p-6 md:p-10">
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="max-w-5xl mx-auto bg-white rounded-3xl shadow-sm border border-[#EDE4D8] p-6 md:p-10">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-                <h2 className="text-2xl font-bold text-slate-800">Resource Library</h2>
-                <button onClick={() => showToast('Resource uploaded successfully')} className="bg-lagoon-500 hover:bg-lagoon-500/90 text-white px-5 py-2.5 rounded-xl font-semibold text-sm transition-colors shadow-sm hover:shadow-md active:scale-95 flex items-center justify-center gap-2">
+                <div>
+                  <h2 className="font-serif text-2xl font-bold text-[#2C1A12]">Resource Library</h2>
+                  <p className="text-sm text-[#8A7D73] mt-1">Curate course syllabi, lecture slide decks, sample exams, and reference sheets.</p>
+                </div>
+                <button
+                  onClick={() => setShowUploadResourceModal(true)}
+                  className="bg-[#684736] hover:bg-[#58392B] text-white px-5 py-2.5 rounded-xl font-semibold text-sm transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer shrink-0"
+                >
                   <UploadCloud className="w-4 h-4" /> Upload Resource
                 </button>
               </div>
-              <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between p-5 border border-slate-100 rounded-2xl bg-slate-50 hover:bg-white hover:shadow-md hover:border-lagoon-300/20 transition-all duration-300 group cursor-pointer gap-4">
-                  <div className="flex items-center gap-4 sm:gap-5">
-                    <div className="w-10 h-10 sm:w-12 sm:h-12 bg-red-100 text-red-500 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform shrink-0"><FileText className="w-5 h-5 sm:w-6 sm:h-6" /></div>
-                    <div>
-                      <p className="font-bold text-slate-700 group-hover:text-lagoon-500 transition-colors line-clamp-1">Neural_Networks_Syllabus.pdf</p>
-                      <p className="text-xs font-medium text-slate-500 mt-1">Added 2 days ago &bull; 2.4 MB</p>
-                    </div>
-                  </div>
-                  <button onClick={() => showToast('Downloading...')} className="px-4 py-2 bg-white border border-slate-200 text-slate-600 rounded-lg text-sm font-bold hover:bg-slate-50 hover:text-lagoon-500 transition-colors shadow-sm">Download</button>
+
+              {resources.length === 0 ? (
+                <div className="text-center py-16 bg-[#FAF7F2] rounded-2xl border border-dashed border-[#EDE4D8]">
+                  <Folder className="w-12 h-12 text-[#C26D43] mx-auto mb-3 opacity-60" />
+                  <p className="font-serif text-lg font-bold text-[#2C1A12]">No resources uploaded yet</p>
+                  <p className="text-sm text-[#8A7D73] mt-1 mb-5">Upload syllabi, slides, or sample questions for your students to access.</p>
+                  <button
+                    onClick={() => setShowUploadResourceModal(true)}
+                    className="bg-[#684736] hover:bg-[#58392B] text-white px-4 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer"
+                  >
+                    + Upload New Resource
+                  </button>
                 </div>
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between p-5 border border-slate-100 rounded-2xl bg-slate-50 hover:bg-white hover:shadow-md hover:border-lagoon-300/20 transition-all duration-300 group cursor-pointer gap-4">
-                  <div className="flex items-center gap-4 sm:gap-5">
-                    <div className="w-10 h-10 sm:w-12 sm:h-12 bg-orange-100 text-orange-600 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform shrink-0"><FileType2 className="w-5 h-5 sm:w-6 sm:h-6" /></div>
-                    <div>
-                      <p className="font-bold text-slate-700 group-hover:text-lagoon-500 transition-colors line-clamp-1">Week_1_Intro_Slides.pptx</p>
-                      <p className="text-xs font-medium text-slate-500 mt-1">Added 1 week ago &bull; 5.1 MB</p>
-                    </div>
-                  </div>
-                  <button onClick={() => showToast('Downloading...')} className="px-4 py-2 bg-white border border-slate-200 text-slate-600 rounded-lg text-sm font-bold hover:bg-slate-50 hover:text-lagoon-500 transition-colors shadow-sm">Download</button>
+              ) : (
+                <div className="space-y-3.5">
+                  {resources.map((res) => {
+                    const subjectObj = subjects.find((s) => s.id === res.subjectId);
+                    const categoryColors = {
+                      syllabus: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                      slides: 'bg-amber-50 text-amber-700 border-amber-200',
+                      notes: 'bg-sky-50 text-sky-700 border-sky-200',
+                      exam: 'bg-purple-50 text-purple-700 border-purple-200',
+                    }[res.category];
+
+                    return (
+                      <div
+                        key={res.id}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between p-4 sm:p-5 border border-[#EDE4D8] rounded-2xl bg-[#FAF7F2]/40 hover:bg-white hover:shadow-md hover:border-[#C26D43]/30 transition-all duration-200 gap-4 group"
+                      >
+                        <div className="flex items-center gap-4 min-w-0">
+                          <div className="w-11 h-11 bg-[#F5EFE6] border border-[#E5DACB] text-[#C26D43] rounded-xl flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                            {res.category === 'slides' ? <FileType2 className="w-5 h-5" /> : <FileText className="w-5 h-5" />}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap mb-1">
+                              <p className="font-bold text-[#2C1A12] text-sm group-hover:text-[#C26D43] transition-colors truncate">
+                                {res.title}
+                              </p>
+                              <span className={`text-[10px] uppercase tracking-wider font-extrabold px-2 py-0.5 rounded-md border ${categoryColors}`}>
+                                {res.category}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 text-xs text-[#8A7D73] font-medium flex-wrap">
+                              <span className="font-mono text-[#6D6056]">{res.fileName}</span>
+                              <span>&bull;</span>
+                              <span>{res.size}</span>
+                              <span>&bull;</span>
+                              <span>{res.dateAdded}</span>
+                              {subjectObj && (
+                                <>
+                                  <span>&bull;</span>
+                                  <span className="text-[#C26D43] font-medium">{subjectObj.name}</span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                          <button
+                            onClick={() => handleDownloadResource(res)}
+                            className="px-3.5 py-2 bg-white border border-[#EDE4D8] text-[#2C1A12] rounded-xl text-xs font-bold hover:bg-[#F5EFE6] hover:border-[#C26D43]/30 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5 text-[#C26D43]" />
+                            Download
+                          </button>
+                          <button
+                            onClick={() => handleDeleteResource(res.id, res.title)}
+                            title="Delete resource"
+                            className="p-2 text-[#8A7D73] hover:text-rose-600 rounded-xl hover:bg-rose-50 transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>
+              )}
+
+              {/* Upload Resource Modal */}
+              <AnimatePresence>
+                {showUploadResourceModal && (
+                  <div className="fixed inset-0 z-[70] flex items-center justify-center px-4">
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      onClick={() => setShowUploadResourceModal(false)}
+                      className="absolute inset-0 bg-[#2C1A12]/40 backdrop-blur-sm"
+                    />
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                      className="relative bg-white rounded-3xl shadow-2xl border border-[#EDE4D8] p-6 md:p-8 max-w-lg w-full"
+                    >
+                      <div className="flex items-center justify-between mb-6">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 bg-[#F5EFE6] rounded-xl flex items-center justify-center text-[#C26D43]">
+                            <UploadCloud className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <h3 className="font-serif text-xl font-bold text-[#2C1A12]">Upload New Resource</h3>
+                            <p className="text-xs text-[#8A7D73]">Publish course documents to the MindMerge resource index.</p>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => setShowUploadResourceModal(false)}
+                          className="text-[#8A7D73] hover:text-[#2C1A12] p-1.5 rounded-lg hover:bg-[#FAF7F2]"
+                        >
+                          <X className="w-5 h-5" />
+                        </button>
+                      </div>
+
+                      <form onSubmit={handleCreateResource} className="space-y-4">
+                        <div>
+                          <label className="block text-xs font-bold text-[#6D6056] uppercase tracking-wider mb-1.5">
+                            Resource Title *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="e.g. CS401 Course Syllabus & Grading Rubric"
+                            value={newResourceTitle}
+                            onChange={(e) => setNewResourceTitle(e.target.value)}
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-[#EDE4D8] bg-[#FAF7F2] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C26D43]/20 focus:border-[#C26D43] text-sm text-[#2C1A12]"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-xs font-bold text-[#6D6056] uppercase tracking-wider mb-1.5">
+                              Category
+                            </label>
+                            <select
+                              value={newResourceCategory}
+                              onChange={(e) => setNewResourceCategory(e.target.value as any)}
+                              className="w-full px-3.5 py-2.5 rounded-xl border border-[#EDE4D8] bg-[#FAF7F2] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C26D43]/20 focus:border-[#C26D43] text-sm text-[#2C1A12]"
+                            >
+                              <option value="syllabus">Syllabus</option>
+                              <option value="slides">Lecture Slides</option>
+                              <option value="notes">Notes / Handouts</option>
+                              <option value="exam">Sample Exam / Quiz</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-[#6D6056] uppercase tracking-wider mb-1.5">
+                              Subject
+                            </label>
+                            <select
+                              value={newResourceSubject}
+                              onChange={(e) => setNewResourceSubject(e.target.value)}
+                              className="w-full px-3.5 py-2.5 rounded-xl border border-[#EDE4D8] bg-[#FAF7F2] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C26D43]/20 focus:border-[#C26D43] text-sm text-[#2C1A12]"
+                            >
+                              {subjects.map((sub) => (
+                                <option key={sub.id} value={sub.id}>
+                                  {sub.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-[#6D6056] uppercase tracking-wider mb-1.5">
+                            File Attachment Name
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. CS401_Syllabus_2026.pdf"
+                            value={newResourceFileName}
+                            onChange={(e) => setNewResourceFileName(e.target.value)}
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-[#EDE4D8] bg-[#FAF7F2] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C26D43]/20 focus:border-[#C26D43] text-sm text-[#2C1A12]"
+                          />
+                        </div>
+
+                        <div className="pt-4 flex items-center justify-end gap-3 border-t border-[#EDE4D8]">
+                          <button
+                            type="button"
+                            onClick={() => setShowUploadResourceModal(false)}
+                            className="px-4 py-2.5 rounded-xl border border-[#EDE4D8] text-sm font-semibold text-[#6D6056] hover:bg-[#FAF7F2] transition-colors cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            className="bg-[#684736] hover:bg-[#58392B] text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-all shadow-md cursor-pointer"
+                          >
+                            Add to Library
+                          </button>
+                        </div>
+                      </form>
+                    </motion.div>
+                  </div>
+                )}
+              </AnimatePresence>
             </motion.div>
           )}
 
           {/* ─── Settings tab ───── */}
           {activeTab === 'settings' && (
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="max-w-5xl mx-auto mesh-card rounded-[2rem] shadow-[0_24px_80px_rgba(15,23,42,0.1)] border border-white/70 p-6 md:p-10">
-              <h2 className="text-2xl font-bold text-slate-800 mb-8">Account Settings</h2>
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="max-w-5xl mx-auto bg-white rounded-3xl shadow-sm border border-[#EDE4D8] p-6 md:p-10">
+              <div className="mb-8">
+                <h2 className="font-serif text-2xl font-bold text-[#2C1A12]">Faculty Settings & Profile</h2>
+                <p className="text-sm text-[#8A7D73] mt-1">Configure your personal faculty profile and avatar across MindMerge AI.</p>
+              </div>
+
               <div className="max-w-2xl space-y-8">
-                <div className="flex items-center gap-6 pb-8 border-b border-slate-100">
-                  <img src={teacher.avatar} alt="Profile" className="w-24 h-24 rounded-full ring-4 ring-slate-50 shadow-md" referrerPolicy="no-referrer" />
-                  <div>
-                    <h3 className="text-lg font-bold text-slate-800">Profile Picture</h3>
-                    <p className="text-sm text-slate-500 mb-3">JPG, GIF or PNG. Max size of 800K</p>
-                    <button onClick={() => showToast('Profile picture updated')} className="px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-bold hover:bg-slate-50 transition-colors shadow-sm">Upload New</button>
+                {/* Avatar Picker */}
+                <div className="pb-8 border-b border-[#EDE4D8]">
+                  <label className="block text-xs font-bold text-[#6D6056] uppercase tracking-wider mb-4">
+                    Select Faculty Avatar
+                  </label>
+                  <div className="flex items-center gap-4 flex-wrap">
+                    {AVAILABLE_AVATARS.map((av) => {
+                      const isSelected = settingAvatar === av.path;
+                      return (
+                        <button
+                          key={av.path}
+                          type="button"
+                          onClick={() => setSettingAvatar(av.path)}
+                          className={`relative p-1.5 rounded-2xl border transition-all cursor-pointer flex flex-col items-center gap-1.5 ${
+                            isSelected
+                              ? 'border-[#C26D43] bg-[#F5EFE6] ring-2 ring-[#C26D43]/30 scale-105'
+                              : 'border-[#EDE4D8] bg-[#FAF7F2] hover:border-[#8A7D73]'
+                          }`}
+                        >
+                          <img
+                            src={av.path}
+                            alt={av.label}
+                            className="w-14 h-14 rounded-xl object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                          <span className="text-[11px] font-bold text-[#2C1A12]">{av.label}</span>
+                          {isSelected && (
+                            <span className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-[#C26D43] rounded-full text-white flex items-center justify-center text-[10px] shadow-sm">
+                              <Check className="w-3 h-3 stroke-[3]" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
+
+                {/* Form Fields */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div>
-                    <label className="block text-sm font-bold text-slate-700 mb-2">Full Name</label>
-                    <input type="text" defaultValue={teacher.name} className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-lagoon-500/20 focus:border-lagoon-500 transition-all font-medium text-slate-800 shadow-sm" />
+                    <label className="block text-xs font-bold text-[#6D6056] uppercase tracking-wider mb-2">
+                      Full Name
+                    </label>
+                    <input
+                      type="text"
+                      value={settingName}
+                      onChange={(e) => setSettingName(e.target.value)}
+                      className="w-full px-4 py-3 rounded-xl border border-[#EDE4D8] bg-[#FAF7F2] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C26D43]/20 focus:border-[#C26D43] transition-all font-semibold text-[#2C1A12] shadow-sm"
+                    />
                   </div>
                   <div>
-                    <label className="block text-sm font-bold text-slate-700 mb-2">Email Address</label>
-                    <input type="email" defaultValue="anjali.sharma@university.edu" className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-lagoon-500/20 focus:border-lagoon-500 transition-all font-medium text-slate-800 shadow-sm" />
+                    <label className="block text-xs font-bold text-[#6D6056] uppercase tracking-wider mb-2">
+                      Institutional Email Address
+                    </label>
+                    <input
+                      type="email"
+                      value={settingEmail}
+                      onChange={(e) => setSettingEmail(e.target.value)}
+                      className="w-full px-4 py-3 rounded-xl border border-[#EDE4D8] bg-[#FAF7F2] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C26D43]/20 focus:border-[#C26D43] transition-all font-semibold text-[#2C1A12] shadow-sm"
+                    />
                   </div>
                 </div>
-                <div className="pt-6 border-t border-slate-100 flex justify-end">
-                  <button onClick={() => showToast('Settings saved successfully')} className="w-full sm:w-auto bg-lagoon-500 hover:bg-lagoon-500/90 text-white px-8 py-3.5 rounded-xl font-bold transition-all shadow-md hover:shadow-lg active:scale-95">Save Changes</button>
+
+                <div className="p-4 bg-[#FAF7F2] rounded-2xl border border-[#EDE4D8] flex items-center justify-between text-xs text-[#8A7D73]">
+                  <span>Faculty Role: <strong className="text-[#2C1A12]">Professor / Content Contributor</strong></span>
+                  <span>Coin Multiplier: <strong className="text-[#C26D43]">1.5x on high rating</strong></span>
+                </div>
+
+                <div className="pt-6 border-t border-[#EDE4D8] flex justify-end">
+                  <button
+                    onClick={handleSaveSettings}
+                    disabled={isSavingSettings}
+                    className="w-full sm:w-auto bg-[#684736] hover:bg-[#58392B] text-white px-8 py-3.5 rounded-xl font-bold transition-all shadow-md hover:shadow-lg active:scale-95 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSavingSettings ? 'Saving Preferences...' : 'Save Changes'}
+                  </button>
                 </div>
               </div>
             </motion.div>

@@ -1,6 +1,11 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Bell, Sparkles, BookOpen, HelpCircle, Target, Layers, ChevronRight, CheckCircle2, X, Send, Menu, LogOut, Search, Star, Upload, UploadCloud, Crown, Bot, FileText, ChevronDown, Filter, Sun, Moon, Sunrise } from 'lucide-react';
+import { 
+  Bell, Sparkles, BookOpen, HelpCircle, Target, Layers, ChevronRight, 
+  CheckCircle2, X, Send, Menu, LogOut, Search, Star, Upload, UploadCloud, 
+  Crown, Bot, FileText, ChevronDown, Filter, Sun, Moon, Sunrise, Eye, 
+  ExternalLink, Download 
+} from 'lucide-react';
 import { useAppContext, Note, extractJsonArray } from '../context/AppContext';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { trackEvent } from '../lib/analytics';
@@ -28,7 +33,8 @@ const SUBJECT_ACCENT: Record<string, string> = {
 };
 
 export default function StudentHub({ onLogout }: StudentHubProps) {
-  const { subjects, notes, rateNote, addNote, getAiRating, profile } = useAppContext();
+  const { subjects, notes, rateNote, addNote, updateNote, getAiRating, profile } = useAppContext();
+  const [isGeneratingAiContent, setIsGeneratingAiContent] = useState(false);
   const studentName = profile?.name || 'Rahul Kumar';
   const studentFirstName = studentName.split(' ')[0];
   const studentAvatar = profile?.avatar || '/avatars/rahul.svg';
@@ -60,6 +66,93 @@ export default function StudentHub({ onLogout }: StudentHubProps) {
   const [flashIndex, setFlashIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
 
+  // PDF Viewer Modal
+  const [showPdfModal, setShowPdfModal] = useState(false);
+  const [pdfModalData, setPdfModalData] = useState<{ url: string; name: string } | null>(null);
+
+  // Study progress metrics
+  const [readNoteIds, setReadNoteIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('mindmerge_read_notes');
+      return saved ? JSON.parse(saved) : ['n1'];
+    } catch {
+      return ['n1'];
+    }
+  });
+
+  const [quizStats, setQuizStats] = useState<{ completed: number; totalQuestions: number; totalCorrect: number }>(() => {
+    try {
+      const saved = localStorage.getItem('mindmerge_quiz_stats');
+      return saved ? JSON.parse(saved) : { completed: 2, totalQuestions: 6, totalCorrect: 5 };
+    } catch {
+      return { completed: 2, totalQuestions: 6, totalCorrect: 5 };
+    }
+  });
+
+  const [cardsReviewed, setCardsReviewed] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem('mindmerge_cards_reviewed');
+      return saved ? parseInt(saved, 10) : 12;
+    } catch {
+      return 12;
+    }
+  });
+
+  // Track note opening for progress
+  useEffect(() => {
+    if (selectedNote && !readNoteIds.includes(selectedNote.id)) {
+      setReadNoteIds((prev) => {
+        if (prev.includes(selectedNote.id)) return prev;
+        const updated = [...prev, selectedNote.id];
+        try {
+          localStorage.setItem('mindmerge_read_notes', JSON.stringify(updated));
+        } catch {}
+        return updated;
+      });
+    }
+  }, [selectedNote, readNoteIds]);
+
+  const recordQuizCompletion = (score: number, total: number) => {
+    setQuizStats((prev) => {
+      const updated = {
+        completed: prev.completed + 1,
+        totalQuestions: prev.totalQuestions + total,
+        totalCorrect: prev.totalCorrect + score,
+      };
+      try {
+        localStorage.setItem('mindmerge_quiz_stats', JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+  };
+
+  const recordCardFlip = () => {
+    setIsFlipped(!isFlipped);
+    if (!isFlipped) {
+      setCardsReviewed((prev) => {
+        const next = prev + 1;
+        try {
+          localStorage.setItem('mindmerge_cards_reviewed', next.toString());
+        } catch {}
+        return next;
+      });
+    }
+  };
+
+  // Dynamic progress calculation
+  const progressRatio = Math.min(
+    100,
+    Math.round(
+      (readNoteIds.length / Math.max(1, notes.length)) * 50 +
+      (quizStats.totalQuestions > 0 ? (quizStats.totalCorrect / quizStats.totalQuestions) * 50 : 25)
+    )
+  );
+
+  const studentLevel = Math.max(
+    1,
+    Math.floor((readNoteIds.length * 2 + quizStats.totalCorrect + Math.floor(cardsReviewed / 3)) / 5) + 1
+  );
+
   // Student upload state
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [uploadTitle, setUploadTitle] = useState('');
@@ -76,8 +169,13 @@ export default function StudentHub({ onLogout }: StudentHubProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileChange = async (file: File) => {
-    if (file.type !== 'application/pdf') {
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
       showToast('Only PDF files are supported currently');
+      return;
+    }
+    if (file.size > 50 * 1024 * 1024) {
+      showToast('PDF must be 50MB or smaller');
       return;
     }
 
@@ -92,9 +190,13 @@ export default function StudentHub({ onLogout }: StudentHubProps) {
 
       const reader = new FileReader();
       reader.onload = (e) => {
-        const base64 = e.target?.result as string;
+        const base64 = (e.target?.result as string) || '';
         setPdfData(base64);
-        showToast('PDF loaded successfully!');
+        showToast('PDF ready to upload!');
+        setIsExtracting(false);
+      };
+      reader.onerror = () => {
+        showToast('Failed to read PDF file');
         setIsExtracting(false);
       };
       reader.readAsDataURL(file);
@@ -541,6 +643,35 @@ If you have a general computer science or study question, try asking about **act
     setTimeout(() => setToastMessage(null), 3000);
   };
 
+  /** Real-time AI Study Tutor querying Gemini */
+  const askAiTutor = async (promptText: string) => {
+    setIsAiTyping(true);
+
+    try {
+      const contextMaterial = selectedNote
+        ? `Note Title: "${selectedNote.title}"\nSubject: ${subjects.find(s => s.id === selectedNote.subjectId)?.name || 'General'}\nAuthor: ${selectedNote.authorName}\n\nNote Content:\n${selectedNote.content}`
+        : undefined;
+
+      const res = await generateContent({
+        prompt: promptText,
+        context: contextMaterial,
+        type: 'chat'
+      });
+
+      if (res && res.content) {
+        setChatHistory((prev) => [...prev, { role: 'ai', content: res.content }]);
+      } else {
+        throw new Error('Empty response from AI server');
+      }
+    } catch (err: any) {
+      console.warn('Real AI tutor API call failed or in mock mode; using fallback responder:', err);
+      const fallbackResp = getSmartAiResponse(promptText, selectedNote);
+      setChatHistory((prev) => [...prev, { role: 'ai', content: fallbackResp }]);
+    } finally {
+      setIsAiTyping(false);
+    }
+  };
+
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatMessage.trim() || isAiTyping) return;
@@ -548,7 +679,6 @@ If you have a general computer science or study question, try asking about **act
     const userMsg = chatMessage.trim();
     setChatHistory((prev) => [...prev, { role: 'user', content: userMsg }]);
     setChatMessage('');
-    setIsAiTyping(true);
 
     trackEvent('student_chat_message', {
       noteId: selectedNote?.id || 'general',
@@ -556,31 +686,118 @@ If you have a general computer science or study question, try asking about **act
       messageLength: userMsg.length,
     });
 
-    setTimeout(() => {
-      const response = getSmartAiResponse(userMsg, selectedNote);
-      setChatHistory((prev) => [...prev, { role: 'ai', content: response }]);
-      setIsAiTyping(false);
-    }, 1000);
+    askAiTutor(userMsg);
   };
 
   const handleChipClick = (chipText: string) => {
     if (isAiTyping) return;
 
-    // Extract actual search keyword or prompt
-    const cleanedText = chipText.replace(/^[^\s]+\s+/, ''); // strip prefix emoji
+    const cleanedText = chipText.replace(/^[^\s]+\s+/, '');
     setChatHistory((prev) => [...prev, { role: 'user', content: chipText }]);
-    setIsAiTyping(true);
 
     trackEvent('student_chat_chip_click', {
       noteId: selectedNote?.id || 'general',
       chipText: cleanedText,
     });
 
-    setTimeout(() => {
-      const response = getSmartAiResponse(cleanedText, selectedNote);
-      setChatHistory((prev) => [...prev, { role: 'ai', content: response }]);
-      setIsAiTyping(false);
-    }, 1000);
+    askAiTutor(cleanedText);
+  };
+
+  /** On-demand AI Quiz generation for the currently selected note */
+  const handleGenerateQuizForNote = async (targetNote?: Note) => {
+    const noteToUse = targetNote || selectedNote;
+    if (!noteToUse || isGeneratingAiContent) return;
+    setIsGeneratingAiContent(true);
+    showToast('AI is generating 5 practice questions...');
+
+    try {
+      const res = await generateContent({
+        prompt: `Generate a 5-question multiple choice quiz with options and a single correct answer based on this study note:\n\nTitle: ${noteToUse.title}\n\n${noteToUse.content}`,
+        type: 'quiz'
+      });
+      const parsed = extractJsonArray(res.content, []);
+      if (parsed.length > 0) {
+        await updateNote(noteToUse.id, { quiz: parsed });
+        if (selectedNote && selectedNote.id === noteToUse.id) {
+          setSelectedNote({ ...selectedNote, quiz: parsed });
+        }
+        setQuizIndex(0);
+        setSelectedOpt(null);
+        setQuizScore(0);
+        setIsQuizSubmitted(false);
+        setQuizFinished(false);
+        showToast('Practice Quiz generated successfully!');
+      } else {
+        showToast('Failed to parse generated quiz.');
+      }
+    } catch (err) {
+      console.error(err);
+      showToast('Could not generate quiz. Check server connection.');
+    } finally {
+      setIsGeneratingAiContent(false);
+    }
+  };
+
+  /** On-demand AI Flashcards generation for the currently selected note */
+  const handleGenerateFlashcardsForNote = async (targetNote?: Note) => {
+    const noteToUse = targetNote || selectedNote;
+    if (!noteToUse || isGeneratingAiContent) return;
+    setIsGeneratingAiContent(true);
+    showToast('AI is generating 5 study flashcards...');
+
+    try {
+      const res = await generateContent({
+        prompt: `Generate a set of 5 concise, high-yield flashcards with "front" (question/term) and "back" (answer/definition) based on this study note:\n\nTitle: ${noteToUse.title}\n\n${noteToUse.content}`,
+        type: 'flashcards'
+      });
+      const parsed = extractJsonArray(res.content, []);
+      if (parsed.length > 0) {
+        await updateNote(noteToUse.id, { flashcards: parsed });
+        if (selectedNote && selectedNote.id === noteToUse.id) {
+          setSelectedNote({ ...selectedNote, flashcards: parsed });
+        }
+        setFlashIndex(0);
+        setIsFlipped(false);
+        showToast('Flashcards generated successfully!');
+      } else {
+        showToast('Failed to parse generated flashcards.');
+      }
+    } catch (err) {
+      console.error(err);
+      showToast('Could not generate flashcards. Check server connection.');
+    } finally {
+      setIsGeneratingAiContent(false);
+    }
+  };
+
+  /** On-demand AI Important Questions generation for the currently selected note */
+  const handleGenerateQuestionsForNote = async (targetNote?: Note) => {
+    const noteToUse = targetNote || selectedNote;
+    if (!noteToUse || isGeneratingAiContent) return;
+    setIsGeneratingAiContent(true);
+    showToast('AI is generating important questions...');
+
+    try {
+      const res = await generateContent({
+        prompt: `Generate 3-5 important exam-style questions with detailed conceptual answers based on this study note:\n\nTitle: ${noteToUse.title}\n\n${noteToUse.content}`,
+        type: 'important-questions'
+      });
+      const parsed = extractJsonArray(res.content, []);
+      if (parsed.length > 0) {
+        await updateNote(noteToUse.id, { importantQuestions: parsed });
+        if (selectedNote && selectedNote.id === noteToUse.id) {
+          setSelectedNote({ ...selectedNote, importantQuestions: parsed });
+        }
+        showToast('Key questions generated successfully!');
+      } else {
+        showToast('Failed to parse generated questions.');
+      }
+    } catch (err) {
+      console.error(err);
+      showToast('Could not generate questions. Check server connection.');
+    } finally {
+      setIsGeneratingAiContent(false);
+    }
   };
 
   // ─── Search & Sort Logic ──────────────────────────────────────
@@ -643,73 +860,80 @@ If you have a general computer science or study question, try asking about **act
     let parsedQuestions: any[] = [];
 
     try {
-      const aiResponse = await generateContent({
-        prompt: `Analyze the notes from the document titled "${uploadTitle}". Provide a summary/study guide and rate its quality.`,
-        context: finalContent,
-        type: 'pdf-analysis'
-      });
+      try {
+        const aiResponse = await generateContent({
+          prompt: `Analyze the notes from the document titled "${uploadTitle}". Provide a summary/study guide and rate its quality.`,
+          context: finalContent,
+          type: 'pdf-analysis'
+        });
 
-      if (aiResponse && aiResponse.content) {
-        const ratingMatch = aiResponse.content.match(/RATING:\s*([0-5](?:\.\d+)?)/i);
-        if (ratingMatch) {
-          aiRating = parseFloat(ratingMatch[1]);
+        if (aiResponse && aiResponse.content) {
+          const ratingMatch = aiResponse.content.match(/RATING:\s*([0-5](?:\.\d+)?)/i);
+          if (ratingMatch) {
+            aiRating = parseFloat(ratingMatch[1]);
+          }
+          // Extract note content - remove the RATING line from the end if it's there
+          finalContent = aiResponse.content.replace(/RATING:\s*[0-5](?:\.\d+)?/i, '').trim();
         }
-        // Extract note content - remove the RATING line from the end if it's there
-        finalContent = aiResponse.content.replace(/RATING:\s*[0-5](?:\.\d+)?/i, '').trim();
+
+        showToast('Generating practice quiz, flashcards & questions...');
+        const [quizRes, flashRes, qRes] = await Promise.all([
+          generateContent({
+            prompt: `Generate a 5-question multiple-choice quiz based on this content:\n\n${finalContent}`,
+            type: 'quiz'
+          }),
+          generateContent({
+            prompt: `Generate 5 flashcards based on this content:\n\n${finalContent}`,
+            type: 'flashcards'
+          }),
+          generateContent({
+            prompt: `Generate 3-5 important questions with detailed answers based on this content:\n\n${finalContent}`,
+            type: 'important-questions'
+          })
+        ]);
+
+        parsedQuiz = extractJsonArray(quizRes.content, []);
+        parsedFlashcards = extractJsonArray(flashRes.content, []);
+        parsedQuestions = extractJsonArray(qRes.content, []);
+
+      } catch (err) {
+        console.error('AI Analysis/Generation failed, falling back:', err);
+        showToast('AI Analysis failed. Uploading raw content instead.');
       }
 
-      showToast('Generating practice quiz, flashcards & questions...');
-      const [quizRes, flashRes, qRes] = await Promise.all([
-        generateContent({
-          prompt: `Generate a 5-question multiple-choice quiz based on this content:\n\n${finalContent}`,
-          type: 'quiz'
-        }),
-        generateContent({
-          prompt: `Generate 5 flashcards based on this content:\n\n${finalContent}`,
-          type: 'flashcards'
-        }),
-        generateContent({
-          prompt: `Generate 3-5 important questions with detailed answers based on this content:\n\n${finalContent}`,
-          type: 'important-questions'
-        })
-      ]);
-
-      parsedQuiz = extractJsonArray(quizRes.content, []);
-      parsedFlashcards = extractJsonArray(flashRes.content, []);
-      parsedQuestions = extractJsonArray(qRes.content, []);
-
-    } catch (err) {
-      console.error('AI Analysis/Generation failed, falling back:', err);
-      showToast('AI Analysis failed. Uploading raw content instead.');
+      const uploadResult = await addNote({
+        title: uploadTitle,
+        content: finalContent,
+        subjectId: uploadSubject,
+        authorName: studentName,
+        authorRole: 'student',
+        authorAvatar: studentAvatar,
+        type: 'raw',
+        aiRating,
+        studentRatings: [],
+        keywords: uploadKeywords.split(',').map((k) => k.trim().toLowerCase()).filter(Boolean),
+        pdfData: pdfData || undefined,
+        pdfName: selectedFile ? selectedFile.name : undefined,
+        pdfFile: selectedFile || undefined,
+        importantQuestions: parsedQuestions,
+        quiz: parsedQuiz,
+        flashcards: parsedFlashcards,
+      });
+      trackEvent('student_upload_note', { subjectId: uploadSubject, aiRating });
+      if (uploadResult.warning) {
+        showToast(`Saved locally only: ${uploadResult.warning}`);
+      } else {
+        showToast(`Note uploaded! AI rated it ${aiRating.toFixed(1)}/5`);
+      }
+      setUploadTitle('');
+      setUploadKeywords('');
+      setSelectedFile(null);
+      setPdfData('');
+      setExtractedPdfText('');
+      setShowUploadForm(false);
     } finally {
       setIsAnalyzing(false);
     }
-
-    addNote({
-      title: uploadTitle,
-      content: finalContent,
-      subjectId: uploadSubject,
-      authorName: studentName,
-      authorRole: 'student',
-      authorAvatar: studentAvatar,
-      type: 'raw',
-      aiRating,
-      studentRatings: [],
-      keywords: uploadKeywords.split(',').map((k) => k.trim().toLowerCase()).filter(Boolean),
-      pdfData: pdfData || undefined,
-      pdfName: selectedFile ? selectedFile.name : undefined,
-      importantQuestions: parsedQuestions,
-      quiz: parsedQuiz,
-      flashcards: parsedFlashcards,
-    });
-    trackEvent('student_upload_note', { subjectId: uploadSubject, aiRating });
-    showToast(`Note uploaded! AI rated it ${aiRating.toFixed(1)}/5`);
-    setUploadTitle('');
-    setUploadKeywords('');
-    setSelectedFile(null);
-    setPdfData('');
-    setExtractedPdfText('');
-    setShowUploadForm(false);
   };
 
   // ─── Render helpers ───────────────────────────────────────────
@@ -878,17 +1102,24 @@ If you have a general computer science or study question, try asking about **act
             <div className="bg-[#F5EFE6] border border-[#E5DACB] rounded-2xl p-4.5 shadow-sm text-[#2C1A12] relative overflow-hidden mb-3">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#8A7D73]">Study Matrix</span>
-                <span className="text-[10px] font-bold px-2 py-0.5 bg-[#EDE4D8] text-[#2C1A12] rounded-full border border-[#DFD2C0]">Level 2</span>
+                <span className="text-[10px] font-bold px-2 py-0.5 bg-[#EDE4D8] text-[#2C1A12] rounded-full border border-[#DFD2C0]">
+                  Level {studentLevel}
+                </span>
               </div>
               <h4 className="font-serif font-bold text-base text-[#2C1A12] mb-0.5">Your Progress</h4>
-              <p className="text-[#7A6E65] text-xs mb-3">{notes.length} notes active in catalog</p>
+              <p className="text-[#7A6E65] text-xs mb-3">
+                {readNoteIds.length}/{notes.length} notes studied &bull; {quizStats.completed} quizzes done
+              </p>
               
               <div className="w-full bg-[#EDE4D8] rounded-full h-2 mb-2 overflow-hidden">
-                <div className="bg-gradient-to-r from-[#C26D43] to-[#A85832] h-2 rounded-full w-[65%]" />
+                <div 
+                  className="bg-gradient-to-r from-[#C26D43] to-[#A85832] h-2 rounded-full transition-all duration-500" 
+                  style={{ width: `${progressRatio}%` }}
+                />
               </div>
               <div className="flex justify-between items-center text-[11px] font-semibold text-[#7A6E65]">
                 <span>Mastery Rate</span>
-                <span className="text-[#C26D43] font-bold">65%</span>
+                <span className="text-[#C26D43] font-bold">{progressRatio}%</span>
               </div>
             </div>
             
@@ -1135,24 +1366,38 @@ If you have a general computer science or study question, try asking about **act
                   </div>
 
                   {selectedNote.pdfData && (
-                    <div className="mb-6 p-4 rounded-2xl bg-[#F5EFE6] border border-[#E5DACB] flex flex-col sm:flex-row items-center justify-between gap-4">
-                      <div className="flex items-center gap-3">
+                    <div className="mb-6 p-4.5 rounded-2xl bg-[#F5EFE6] border border-[#E5DACB] flex flex-col sm:flex-row items-center justify-between gap-4">
+                      <div className="flex items-center gap-3.5">
                         <div className="w-12 h-12 rounded-xl bg-[#684736] text-white flex items-center justify-center shadow-xs">
-                          <FileText className="w-6 h-6" />
+                          <FileText className="w-6 h-6 text-[#F6C2A7]" />
                         </div>
                         <div className="text-left">
                           <p className="font-bold text-[#2C1A12] text-sm md:text-base leading-tight">{selectedNote.pdfName || 'attachment.pdf'}</p>
-                          <p className="text-xs text-[#8A7D73] mt-0.5">PDF Document Attachment</p>
+                          <p className="text-xs text-[#8A7D73] mt-0.5">Original Course PDF Document &bull; Interactive In-Browser Viewing</p>
                         </div>
                       </div>
-                      <a
-                        href={selectedNote.pdfData}
-                        download={selectedNote.pdfName || 'attachment.pdf'}
-                        onClick={(e) => e.stopPropagation()}
-                        className="px-6 py-2.5 bg-[#C26D43] hover:bg-[#A85832] text-white rounded-xl text-sm font-bold shadow-xs transition-all flex items-center gap-2 cursor-pointer"
-                      >
-                        <Upload className="w-4 h-4 rotate-180" /> Download PDF
-                      </a>
+                      <div className="flex items-center gap-2.5 w-full sm:w-auto">
+                        <button
+                          onClick={() => {
+                            setPdfModalData({
+                              url: selectedNote.pdfData!,
+                              name: selectedNote.pdfName || 'Course_Document.pdf',
+                            });
+                            setShowPdfModal(true);
+                          }}
+                          className="flex-1 sm:flex-none px-4 py-2.5 bg-white border border-[#EDE4D8] hover:bg-[#FAF7F2] text-[#2C1A12] rounded-xl text-sm font-bold shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <Eye className="w-4 h-4 text-[#C26D43]" /> Preview PDF
+                        </button>
+                        <a
+                          href={selectedNote.pdfData}
+                          download={selectedNote.pdfName || 'attachment.pdf'}
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex-1 sm:flex-none px-4 py-2.5 bg-[#684736] hover:bg-[#58392B] text-white rounded-xl text-sm font-bold shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <Download className="w-4 h-4" /> Download PDF
+                        </a>
+                      </div>
                     </div>
                   )}
 
@@ -1208,7 +1453,16 @@ If you have a general computer science or study question, try asking about **act
                       {(!selectedNote.importantQuestions || selectedNote.importantQuestions.length === 0) ? (
                         <div className="text-center py-12 text-[#8A7D73] bg-white rounded-[2rem] border border-[#EDE4D8] shadow-xs">
                           <HelpCircle className="w-12 h-12 mx-auto mb-3 text-[#8A7D73]" />
-                          <p className="font-medium">No important questions generated for this note.</p>
+                          <p className="font-medium text-[#2C1A12]">No important questions generated yet for this note.</p>
+                          <p className="text-xs text-[#8A7D73] mt-1 max-w-sm mx-auto">Generate high-yield exam questions and detailed conceptual answers with AI.</p>
+                          <button
+                            onClick={() => handleGenerateQuestionsForNote()}
+                            disabled={isGeneratingAiContent}
+                            className="mt-4 px-6 py-2.5 bg-[#C26D43] hover:bg-[#A85832] text-white rounded-xl font-bold text-sm shadow-md transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                          >
+                            <Sparkles className="w-4 h-4" />
+                            {isGeneratingAiContent ? 'Synthesizing with AI...' : 'Generate Key Questions with AI'}
+                          </button>
                         </div>
                       ) : (
                         selectedNote.importantQuestions.map((q, idx) => (
@@ -1231,7 +1485,16 @@ If you have a general computer science or study question, try asking about **act
                       {(!selectedNote.quiz || selectedNote.quiz.length === 0) ? (
                         <div className="text-center py-12 text-[#8A7D73] bg-white rounded-[2rem] border border-[#EDE4D8] shadow-xs">
                           <Bot className="w-12 h-12 mx-auto mb-3 text-[#8A7D73]" />
-                          <p className="font-medium">No practice quiz generated for this note.</p>
+                          <p className="font-medium text-[#2C1A12]">No practice quiz generated yet for this note.</p>
+                          <p className="text-xs text-[#8A7D73] mt-1 max-w-sm mx-auto">Create a self-grading multiple-choice quiz based on this study note.</p>
+                          <button
+                            onClick={() => handleGenerateQuizForNote()}
+                            disabled={isGeneratingAiContent}
+                            className="mt-4 px-6 py-2.5 bg-[#C26D43] hover:bg-[#A85832] text-white rounded-xl font-bold text-sm shadow-md transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                          >
+                            <Sparkles className="w-4 h-4" />
+                            {isGeneratingAiContent ? 'Synthesizing Quiz...' : 'Generate Practice Quiz with AI'}
+                          </button>
                         </div>
                       ) : (
                         <div>
@@ -1284,7 +1547,7 @@ If you have a general computer science or study question, try asking about **act
                                 {!isQuizSubmitted ? (
                                   <button onClick={() => { if (selectedOpt === null) { showToast('Please select an option first'); return; } const correctText = selectedNote.quiz[quizIndex].answer; const chosenText = selectedNote.quiz[quizIndex].options[selectedOpt]; if (chosenText === correctText) setQuizScore(prev => prev + 1); setIsQuizSubmitted(true); }} className="bg-[#C26D43] text-white px-6 py-3 rounded-xl font-bold hover:bg-[#A85832] transition-colors shadow-xs cursor-pointer">Submit Answer</button>
                                 ) : (
-                                  <button onClick={() => { if (quizIndex + 1 < selectedNote.quiz.length) { setQuizIndex(prev => prev + 1); setSelectedOpt(null); setIsQuizSubmitted(false); } else { setQuizFinished(true); } }} className="flex items-center gap-2 bg-[#684736] text-white px-6 py-3 rounded-xl font-bold hover:bg-[#5A3C2D] transition-colors cursor-pointer">
+                                  <button onClick={() => { if (quizIndex + 1 < selectedNote.quiz.length) { setQuizIndex(prev => prev + 1); setSelectedOpt(null); setIsQuizSubmitted(false); } else { setQuizFinished(true); recordQuizCompletion(quizScore, selectedNote.quiz.length); } }} className="flex items-center gap-2 bg-[#684736] text-white px-6 py-3 rounded-xl font-bold hover:bg-[#5A3C2D] transition-colors cursor-pointer">
                                     {quizIndex + 1 < selectedNote.quiz.length ? 'Next Question' : 'Finish Quiz'} <ChevronRight className="w-5 h-5" />
                                   </button>
                                 )}
@@ -1301,7 +1564,16 @@ If you have a general computer science or study question, try asking about **act
                       {(!selectedNote.flashcards || selectedNote.flashcards.length === 0) ? (
                         <div className="text-center py-12 text-[#8A7D73] bg-white rounded-[2rem] border border-[#EDE4D8] shadow-xs">
                           <Layers className="w-12 h-12 mx-auto mb-3 text-[#8A7D73]" />
-                          <p className="font-medium">No flashcards generated for this note.</p>
+                          <p className="font-medium text-[#2C1A12]">No flashcards generated yet for this note.</p>
+                          <p className="text-xs text-[#8A7D73] mt-1 max-w-sm mx-auto">Create high-yield active recall flashcards instantly using AI.</p>
+                          <button
+                            onClick={() => handleGenerateFlashcardsForNote()}
+                            disabled={isGeneratingAiContent}
+                            className="mt-4 px-6 py-2.5 bg-[#C26D43] hover:bg-[#A85832] text-white rounded-xl font-bold text-sm shadow-md transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                          >
+                            <Sparkles className="w-4 h-4" />
+                            {isGeneratingAiContent ? 'Synthesizing Cards...' : 'Generate Flashcards with AI'}
+                          </button>
                         </div>
                       ) : (
                         <div className="max-w-xl mx-auto space-y-6">
@@ -1310,7 +1582,7 @@ If you have a general computer science or study question, try asking about **act
                             <span className="text-xs font-bold text-[#684736] bg-[#F5EFE6] border border-[#EDE4D8] px-2.5 py-1 rounded-full">Interactive</span>
                           </div>
 
-                          <div onClick={() => setIsFlipped(!isFlipped)} className="relative w-full h-72 cursor-pointer perspective-1000">
+                          <div onClick={recordCardFlip} className="relative w-full h-72 cursor-pointer perspective-1000">
                             <motion.div animate={{ rotateY: isFlipped ? 180 : 0 }} transition={{ duration: 0.5, ease: "easeOut" }} className="w-full h-full relative transform-style-3d">
                               <div className={`absolute inset-0 backface-hidden rounded-[2rem] p-8 flex flex-col items-center justify-center text-center shadow-lg border border-white/10 bg-gradient-to-br from-[#684736] via-[#75503D] to-[#5A3C2D] text-white ${isFlipped ? 'pointer-events-none' : ''}`}>
                                 <span className="absolute top-6 left-6 text-xs font-bold text-white/70 uppercase tracking-wider">Question / Concept</span>
@@ -1327,7 +1599,7 @@ If you have a general computer science or study question, try asking about **act
 
                           <div className="flex items-center justify-between pt-4">
                             <button disabled={flashIndex === 0} onClick={() => { if (flashIndex > 0) { setFlashIndex(prev => prev - 1); setIsFlipped(false); } }} className="px-5 py-3 rounded-xl bg-white border border-[#EDE4D8] text-[#2C1A12] font-bold hover:bg-[#F5EFE6] transition-colors shadow-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">Previous</button>
-                            <button onClick={() => setIsFlipped(!isFlipped)} className="px-6 py-3 rounded-xl bg-[#F5EFE6] text-[#2C1A12] font-bold hover:bg-[#E5DACB] transition-colors border border-[#EDE4D8] cursor-pointer">🔄 Flip Card</button>
+                            <button onClick={recordCardFlip} className="px-6 py-3 rounded-xl bg-[#F5EFE6] text-[#2C1A12] font-bold hover:bg-[#E5DACB] transition-colors border border-[#EDE4D8] cursor-pointer">🔄 Flip Card</button>
                             <button disabled={flashIndex === selectedNote.flashcards.length - 1} onClick={() => { if (flashIndex < selectedNote.flashcards.length - 1) { setFlashIndex(prev => prev + 1); setIsFlipped(false); } }} className="px-5 py-3 rounded-xl bg-[#684736] text-white font-bold hover:bg-[#5A3C2D] transition-colors shadow-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">Next</button>
                           </div>
                         </div>
@@ -1531,7 +1803,16 @@ If you have a general computer science or study question, try asking about **act
                       {(!selectedNote.quiz || selectedNote.quiz.length === 0) ? (
                         <div className="text-center py-12 text-[#8A7D73] bg-white rounded-[2rem] border border-[#EDE4D8] shadow-xs">
                           <Bot className="w-12 h-12 mx-auto mb-3 text-[#8A7D73]" />
-                          <p className="font-medium">No practice quiz generated for this note.</p>
+                          <p className="font-medium text-[#2C1A12]">No practice quiz generated for this note yet.</p>
+                          <p className="text-xs text-[#8A7D73] mt-1 max-w-sm mx-auto">Let AI analyze this study note and generate a customized 5-question test for you.</p>
+                          <button
+                            onClick={() => handleGenerateQuizForNote()}
+                            disabled={isGeneratingAiContent}
+                            className="mt-4 px-6 py-2.5 bg-[#C26D43] hover:bg-[#A85832] text-white rounded-xl font-bold text-sm shadow-md transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                          >
+                            <Sparkles className="w-4 h-4" />
+                            {isGeneratingAiContent ? 'Synthesizing Quiz...' : 'Generate Practice Quiz with AI'}
+                          </button>
                         </div>
                       ) : (
                         <div>
@@ -1584,7 +1865,7 @@ If you have a general computer science or study question, try asking about **act
                                 {!isQuizSubmitted ? (
                                   <button onClick={() => { if (selectedOpt === null) { showToast('Please select an option first'); return; } const correctText = selectedNote.quiz[quizIndex].answer; const chosenText = selectedNote.quiz[quizIndex].options[selectedOpt]; if (chosenText === correctText) setQuizScore(prev => prev + 1); setIsQuizSubmitted(true); }} className="bg-[#C26D43] text-white px-6 py-3 rounded-xl font-bold hover:bg-[#A85832] transition-colors shadow-xs cursor-pointer">Submit Answer</button>
                                 ) : (
-                                  <button onClick={() => { if (quizIndex + 1 < selectedNote.quiz.length) { setQuizIndex(prev => prev + 1); setSelectedOpt(null); setIsQuizSubmitted(false); } else { setQuizFinished(true); } }} className="flex items-center gap-2 bg-[#684736] text-white px-6 py-3 rounded-xl font-bold hover:bg-[#5A3C2D] transition-colors cursor-pointer">
+                                  <button onClick={() => { if (quizIndex + 1 < selectedNote.quiz.length) { setQuizIndex(prev => prev + 1); setSelectedOpt(null); setIsQuizSubmitted(false); } else { setQuizFinished(true); recordQuizCompletion(quizScore, selectedNote.quiz.length); } }} className="flex items-center gap-2 bg-[#684736] text-white px-6 py-3 rounded-xl font-bold hover:bg-[#5A3C2D] transition-colors cursor-pointer">
                                     {quizIndex + 1 < selectedNote.quiz.length ? 'Next Question' : 'Finish Quiz'} <ChevronRight className="w-5 h-5" />
                                   </button>
                                 )}
@@ -1638,7 +1919,16 @@ If you have a general computer science or study question, try asking about **act
                       {(!selectedNote.flashcards || selectedNote.flashcards.length === 0) ? (
                         <div className="text-center py-12 text-[#8A7D73] bg-white rounded-[2rem] border border-[#EDE4D8] shadow-xs">
                           <Layers className="w-12 h-12 mx-auto mb-3 text-[#8A7D73]" />
-                          <p className="font-medium">No flashcards generated for this note.</p>
+                          <p className="font-medium text-[#2C1A12]">No flashcards generated for this note yet.</p>
+                          <p className="text-xs text-[#8A7D73] mt-1 max-w-sm mx-auto">Create high-yield active recall flashcards instantly using AI.</p>
+                          <button
+                            onClick={() => handleGenerateFlashcardsForNote()}
+                            disabled={isGeneratingAiContent}
+                            className="mt-4 px-6 py-2.5 bg-[#C26D43] hover:bg-[#A85832] text-white rounded-xl font-bold text-sm shadow-md transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                          >
+                            <Sparkles className="w-4 h-4" />
+                            {isGeneratingAiContent ? 'Synthesizing Cards...' : 'Generate Flashcards with AI'}
+                          </button>
                         </div>
                       ) : (
                         <div className="max-w-xl mx-auto space-y-6">
@@ -1647,7 +1937,7 @@ If you have a general computer science or study question, try asking about **act
                             <span className="text-xs font-bold text-[#684736] bg-[#F5EFE6] border border-[#EDE4D8] px-2.5 py-1 rounded-full">Interactive: {selectedNote.title}</span>
                           </div>
 
-                          <div onClick={() => setIsFlipped(!isFlipped)} className="relative w-full h-72 cursor-pointer perspective-1000">
+                          <div onClick={recordCardFlip} className="relative w-full h-72 cursor-pointer perspective-1000">
                             <motion.div animate={{ rotateY: isFlipped ? 180 : 0 }} transition={{ duration: 0.5, ease: "easeOut" }} className="w-full h-full relative transform-style-3d">
                               <div className={`absolute inset-0 backface-hidden rounded-[2rem] p-8 flex flex-col items-center justify-center text-center shadow-lg border border-white/10 bg-gradient-to-br from-[#684736] via-[#75503D] to-[#5A3C2D] text-white ${isFlipped ? 'pointer-events-none' : ''}`}>
                                 <span className="absolute top-6 left-6 text-xs font-bold text-white/70 uppercase tracking-wider">Question / Concept</span>
@@ -1664,7 +1954,7 @@ If you have a general computer science or study question, try asking about **act
 
                           <div className="flex items-center justify-between pt-4">
                             <button disabled={flashIndex === 0} onClick={() => { if (flashIndex > 0) { setFlashIndex(prev => prev - 1); setIsFlipped(false); } }} className="px-5 py-3 rounded-xl bg-white border border-[#EDE4D8] text-[#2C1A12] font-bold hover:bg-[#F5EFE6] transition-colors shadow-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">Previous</button>
-                            <button onClick={() => setIsFlipped(!isFlipped)} className="px-6 py-3 rounded-xl bg-[#F5EFE6] text-[#2C1A12] font-bold hover:bg-[#E5DACB] transition-colors border border-[#EDE4D8] cursor-pointer">🔄 Flip Card</button>
+                            <button onClick={recordCardFlip} className="px-6 py-3 rounded-xl bg-[#F5EFE6] text-[#2C1A12] font-bold hover:bg-[#E5DACB] transition-colors border border-[#EDE4D8] cursor-pointer">🔄 Flip Card</button>
                             <button disabled={flashIndex === selectedNote.flashcards.length - 1} onClick={() => { if (flashIndex < selectedNote.flashcards.length - 1) { setFlashIndex(prev => prev + 1); setIsFlipped(false); } }} className="px-5 py-3 rounded-xl bg-[#684736] text-white font-bold hover:bg-[#5A3C2D] transition-colors shadow-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">Next</button>
                           </div>
                         </div>
@@ -1714,9 +2004,16 @@ If you have a general computer science or study question, try asking about **act
                   <div className="p-4 bg-gradient-to-r from-[#684736] to-[#5A3C2D] flex justify-between items-center text-white shrink-0 border-b border-[#8A614A]">
                     <div className="flex items-center gap-3">
                       <div className="bg-[#C26D43] p-1.5 rounded-full"><Sparkles className="w-4 h-4 text-white" /></div>
-                      <span className="font-serif font-bold text-white">AI Study Assistant</span>
+                      <div>
+                        <span className="font-serif font-bold text-white block leading-tight">AI Study Tutor</span>
+                        {selectedNote ? (
+                          <span className="text-[10px] text-[#F5EDE4] truncate max-w-[210px] block font-medium">Topic: {selectedNote.title}</span>
+                        ) : (
+                          <span className="text-[10px] text-[#F5EDE4]/80 block font-medium">Ready to explain any concept</span>
+                        )}
+                      </div>
                     </div>
-                    <button onClick={() => setIsAiChatOpen(false)} className="p-1 hover:bg-white/20 rounded-full transition-colors text-white"><X className="w-5 h-5" /></button>
+                    <button onClick={() => setIsAiChatOpen(false)} className="p-1 hover:bg-white/20 rounded-full transition-colors text-white cursor-pointer"><X className="w-5 h-5" /></button>
                   </div>
                   <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-[#FAF7F2]">
                     {chatHistory.map((msg, idx) => (
@@ -1793,6 +2090,75 @@ If you have a general computer science or study question, try asking about **act
           </div>
         </section>
       </main>
+
+      {/* ─── In-Browser Interactive PDF Viewer Modal ─────────── */}
+      <AnimatePresence>
+        {showPdfModal && pdfModalData && (
+          <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 md:p-6">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setShowPdfModal(false)}
+              className="absolute inset-0 bg-[#2C1A12]/60 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="relative bg-white rounded-3xl shadow-2xl border border-[#EDE4D8] w-full max-w-5xl h-[85vh] flex flex-col overflow-hidden z-10"
+            >
+              {/* Modal Top Bar */}
+              <div className="p-4 md:px-6 border-b border-[#EDE4D8] flex items-center justify-between bg-[#FAF7F2] shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 bg-[#F5EFE6] text-[#C26D43] border border-[#E5DACB] rounded-xl flex items-center justify-center shrink-0">
+                    <FileText className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-serif font-bold text-[#2C1A12] text-sm md:text-base truncate">
+                      {pdfModalData.name}
+                    </h3>
+                    <p className="text-xs text-[#8A7D73]">In-Browser Interactive Document Reader</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href={pdfModalData.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 bg-white border border-[#EDE4D8] text-[#2C1A12] hover:bg-[#FAF7F2] rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shadow-xs"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-[#C26D43]" /> New Tab
+                  </a>
+                  <a
+                    href={pdfModalData.url}
+                    download={pdfModalData.name}
+                    className="px-3 py-1.5 bg-[#684736] hover:bg-[#58392B] text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shadow-xs"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download
+                  </a>
+                  <button
+                    onClick={() => setShowPdfModal(false)}
+                    className="p-1.5 text-[#8A7D73] hover:text-[#2C1A12] rounded-xl hover:bg-[#EDE4D8] transition-colors ml-1 cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Modal Viewer Body */}
+              <div className="flex-1 bg-slate-100 p-2 md:p-3 overflow-hidden relative">
+                <iframe
+                  src={pdfModalData.url}
+                  title={pdfModalData.name}
+                  className="w-full h-full rounded-2xl bg-white border border-[#EDE4D8] shadow-inner"
+                />
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 }

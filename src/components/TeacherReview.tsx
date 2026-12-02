@@ -1,6 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Bell, CheckCircle2, FileText, FileType2, RefreshCw, Sparkles, ChevronDown, ChevronUp, Edit2, Plus, Save, X, Trash2 } from 'lucide-react';
+import { 
+  Bell, CheckCircle2, FileText, FileType2, RefreshCw, Sparkles, 
+  ChevronDown, ChevronUp, Edit2, Plus, Save, X, Trash2, Eye, Code, 
+  HelpCircle, Layers 
+} from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
 
 interface TeacherReviewProps {
@@ -16,10 +20,11 @@ export default function TeacherReview({ onPublish, onBack }: TeacherReviewProps)
   const [flippedCards, setFlippedCards] = useState<Record<number, boolean>>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   
-  // Note editing state
+  // Note editing state & markdown preview
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [noteTitle, setNoteTitle] = useState('');
   const [noteContent, setNoteContent] = useState('');
+  const [markdownView, setMarkdownView] = useState<'formatted' | 'raw'>('formatted');
 
   // Important Questions editing state
   const [editingQuestion, setEditingQuestion] = useState<number | null>(null);
@@ -29,16 +34,23 @@ export default function TeacherReview({ onPublish, onBack }: TeacherReviewProps)
   const [newQText, setNewQText] = useState('');
   const [newQAns, setNewQAns] = useState('');
 
-  // Quiz editing state
+  // Quiz editing & creation state
   const [editingQuiz, setEditingQuiz] = useState<number | null>(null);
   const [editQuizQuestion, setEditQuizQuestion] = useState('');
   const [editQuizOptions, setEditQuizOptions] = useState<string[]>([]);
   const [editQuizAnswer, setEditQuizAnswer] = useState('');
+  const [showAddQuiz, setShowAddQuiz] = useState(false);
+  const [newQuizQuestion, setNewQuizQuestion] = useState('');
+  const [newQuizOptions, setNewQuizOptions] = useState<string[]>(['', '', '', '']);
+  const [newQuizAnswer, setNewQuizAnswer] = useState('');
 
-  // Flashcard editing state
+  // Flashcard editing & creation state
   const [editingFlashcard, setEditingFlashcard] = useState<number | null>(null);
   const [editFlashFront, setEditFlashFront] = useState('');
   const [editFlashBack, setEditFlashBack] = useState('');
+  const [showAddFlashcard, setShowAddFlashcard] = useState(false);
+  const [newFlashFront, setNewFlashFront] = useState('');
+  const [newFlashBack, setNewFlashBack] = useState('');
 
   const [isRegenerating, setIsRegenerating] = useState(false);
 
@@ -61,12 +73,12 @@ export default function TeacherReview({ onPublish, onBack }: TeacherReviewProps)
 
   if (!currentDraftNote) {
     return (
-      <div className="flex flex-col items-center justify-center h-screen bg-slate-50 font-sans">
-        <RefreshCw className="w-10 h-10 text-lagoon-500 animate-spin mb-4" />
-        <p className="text-slate-600 font-medium">No active draft found. Please generate a master note first.</p>
+      <div className="flex flex-col items-center justify-center h-screen bg-[#FAF7F2] font-sans">
+        <RefreshCw className="w-10 h-10 text-[#C26D43] animate-spin mb-4" />
+        <p className="text-[#6D6056] font-medium">No active draft found. Please generate a master note first.</p>
         <button 
           onClick={onBack} 
-          className="mt-6 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl font-bold shadow-md hover:shadow-lg transition-all"
+          className="mt-6 px-5 py-2.5 bg-[#684736] hover:bg-[#58392B] text-white rounded-xl font-bold shadow-md hover:shadow-lg transition-all cursor-pointer"
         >
           Go Back
         </button>
@@ -118,7 +130,7 @@ export default function TeacherReview({ onPublish, onBack }: TeacherReviewProps)
     const currentQuestions = currentDraftNote.importantQuestions || [];
     setCurrentDraftNote({
       ...currentDraftNote,
-      importantQuestions: [...currentQuestions, { question: newQText, answer: newQAns }],
+      importantQuestions: [...currentQuestions, { question: newQText.trim(), answer: newQAns.trim() }],
     });
     setNewQText('');
     setNewQAns('');
@@ -162,6 +174,46 @@ export default function TeacherReview({ onPublish, onBack }: TeacherReviewProps)
     showToast('Quiz question updated!');
   };
 
+  const handleDeleteQuiz = (index: number) => {
+    if (!currentDraftNote.quiz) return;
+    const updated = currentDraftNote.quiz.filter((_, i) => i !== index);
+    setCurrentDraftNote({
+      ...currentDraftNote,
+      quiz: updated,
+    });
+    showToast('Quiz question removed.');
+  };
+
+  const handleAddQuiz = () => {
+    if (!newQuizQuestion.trim()) {
+      showToast('Please enter a quiz question.');
+      return;
+    }
+    const validOpts = newQuizOptions.map((o) => o.trim()).filter(Boolean);
+    if (validOpts.length < 2) {
+      showToast('Please provide at least 2 options.');
+      return;
+    }
+    const ans = newQuizAnswer.trim() || validOpts[0];
+    const currentQuiz = currentDraftNote.quiz || [];
+    setCurrentDraftNote({
+      ...currentDraftNote,
+      quiz: [
+        ...currentQuiz,
+        {
+          question: newQuizQuestion.trim(),
+          options: validOpts,
+          answer: ans,
+        },
+      ],
+    });
+    setNewQuizQuestion('');
+    setNewQuizOptions(['', '', '', '']);
+    setNewQuizAnswer('');
+    setShowAddQuiz(false);
+    showToast('Quiz question added!');
+  };
+
   const handleEditFlashcardStart = (index: number) => {
     const fc = currentDraftNote.flashcards?.[index];
     if (fc) {
@@ -181,6 +233,188 @@ export default function TeacherReview({ onPublish, onBack }: TeacherReviewProps)
     });
     setEditingFlashcard(null);
     showToast('Flashcard updated!');
+  };
+
+  const handleDeleteFlashcard = (index: number) => {
+    if (!currentDraftNote.flashcards) return;
+    const updated = currentDraftNote.flashcards.filter((_, i) => i !== index);
+    setCurrentDraftNote({
+      ...currentDraftNote,
+      flashcards: updated,
+    });
+    showToast('Flashcard removed.');
+  };
+
+  const handleAddFlashcard = () => {
+    if (!newFlashFront.trim() || !newFlashBack.trim()) {
+      showToast('Please provide both front concept and back definition.');
+      return;
+    }
+    const currentFlash = currentDraftNote.flashcards || [];
+    setCurrentDraftNote({
+      ...currentDraftNote,
+      flashcards: [
+        ...currentFlash,
+        {
+          front: newFlashFront.trim(),
+          back: newFlashBack.trim(),
+        },
+      ],
+    });
+    setNewFlashFront('');
+    setNewFlashBack('');
+    setShowAddFlashcard(false);
+    showToast('Flashcard added!');
+  };
+
+  const formatInlineMarkdown = (str: string): React.ReactNode => {
+    const parts = str.split(/(\*\*.*?\*\*|\*.*?\*|`.*?`)/g);
+    return parts.map((part, i) => {
+      if (part.startsWith('**') && part.endsWith('**')) {
+        return <strong key={i} className="font-bold text-[#2C1A12]">{part.slice(2, -2)}</strong>;
+      }
+      if (part.startsWith('*') && part.endsWith('*')) {
+        return <em key={i} className="italic text-[#2C1A12]">{part.slice(1, -1)}</em>;
+      }
+      if (part.startsWith('`') && part.endsWith('`')) {
+        return (
+          <code key={i} className="px-1.5 py-0.5 rounded bg-[#F5EFE6] border border-[#E5DACB] text-xs font-mono text-[#C26D43]">
+            {part.slice(1, -1)}
+          </code>
+        );
+      }
+      return part;
+    });
+  };
+
+  const renderFormattedMarkdown = (text: string) => {
+    if (!text) return null;
+    const lines = text.split('\n');
+    let inCodeBlock = false;
+    let codeBuffer: string[] = [];
+
+    const elements: React.ReactNode[] = [];
+
+    lines.forEach((line, index) => {
+      if (line.trim().startsWith('```')) {
+        if (inCodeBlock) {
+          elements.push(
+            <pre key={`code-${index}`} className="my-4 p-4 rounded-xl bg-[#2C1A12] text-[#F5EDE4] font-mono text-xs overflow-x-auto border border-[#3E261B]">
+              <code>{codeBuffer.join('\n')}</code>
+            </pre>
+          );
+          codeBuffer = [];
+          inCodeBlock = false;
+        } else {
+          inCodeBlock = true;
+          codeBuffer = [];
+        }
+        return;
+      }
+
+      if (inCodeBlock) {
+        codeBuffer.push(line);
+        return;
+      }
+
+      const trimmed = line.trim();
+
+      // Heading 1 (# ...)
+      if (trimmed.startsWith('# ')) {
+        elements.push(
+          <h1 key={index} className="font-serif text-2xl md:text-3xl font-black text-[#2C1A12] mt-6 mb-3 pb-2 border-b border-[#EDE4D8]">
+            {trimmed.slice(2)}
+          </h1>
+        );
+        return;
+      }
+
+      // Heading 2 (## ...)
+      if (trimmed.startsWith('## ')) {
+        elements.push(
+          <h2 key={index} className="font-serif text-xl md:text-2xl font-bold text-[#2C1A12] mt-5 mb-2.5 flex items-center gap-2">
+            <span className="w-2 h-5 bg-[#C26D43] rounded-full inline-block"></span>
+            {trimmed.slice(3)}
+          </h2>
+        );
+        return;
+      }
+
+      // Heading 3 (### ...)
+      if (trimmed.startsWith('### ')) {
+        elements.push(
+          <h3 key={index} className="font-serif text-base md:text-lg font-bold text-[#684736] mt-4 mb-2">
+            {trimmed.slice(4)}
+          </h3>
+        );
+        return;
+      }
+
+      // Blockquote (> ...)
+      if (trimmed.startsWith('> ')) {
+        elements.push(
+          <blockquote key={index} className="my-3 pl-4 border-l-4 border-[#C26D43] bg-[#F5EFE6]/60 p-3 rounded-r-xl italic text-sm text-[#4A3B32]">
+            {trimmed.slice(2)}
+          </blockquote>
+        );
+        return;
+      }
+
+      // Horizontal rule
+      if (trimmed === '---' || trimmed === '***' || trimmed === '___') {
+        elements.push(<hr key={index} className="my-5 border-[#EDE4D8]" />);
+        return;
+      }
+
+      // Bullet points
+      if (trimmed.startsWith('- ') || trimmed.startsWith('* ') || trimmed.startsWith('• ')) {
+        const bulletText = trimmed.replace(/^[-*•]\s*/, '');
+        elements.push(
+          <div key={index} className="flex items-start gap-2.5 my-1.5 ml-2 text-sm leading-relaxed text-[#4A3B32]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#C26D43] mt-2 shrink-0"></span>
+            <span>{formatInlineMarkdown(bulletText)}</span>
+          </div>
+        );
+        return;
+      }
+
+      // Numbered list
+      const numMatch = trimmed.match(/^(\d+)\.\s+(.*)/);
+      if (numMatch) {
+        elements.push(
+          <div key={index} className="flex items-start gap-2.5 my-2 ml-1 text-sm leading-relaxed text-[#4A3B32]">
+            <span className="w-5 h-5 rounded-md bg-[#F5EFE6] border border-[#EDE4D8] text-[#684736] font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
+              {numMatch[1]}
+            </span>
+            <span>{formatInlineMarkdown(numMatch[2])}</span>
+          </div>
+        );
+        return;
+      }
+
+      // Empty line
+      if (trimmed === '') {
+        elements.push(<div key={index} className="h-2.5" />);
+        return;
+      }
+
+      // Normal paragraph
+      elements.push(
+        <p key={index} className="my-2 text-sm md:text-base leading-relaxed text-[#4A3B32]">
+          {formatInlineMarkdown(line)}
+        </p>
+      );
+    });
+
+    if (inCodeBlock && codeBuffer.length > 0) {
+      elements.push(
+        <pre key="code-final" className="my-4 p-4 rounded-xl bg-[#2C1A12] text-[#F5EDE4] font-mono text-xs overflow-x-auto border border-[#3E261B]">
+          <code>{codeBuffer.join('\n')}</code>
+        </pre>
+      );
+    }
+
+    return elements;
   };
 
   const handlePublishClick = async () => {
@@ -262,15 +496,15 @@ export default function TeacherReview({ onPublish, onBack }: TeacherReviewProps)
       <main id="main-content" className="flex-1 flex flex-col lg:flex-row overflow-hidden p-4 md:p-6 gap-4 md:gap-6 relative">
         
         {/* Mobile Sources Toggle */}
-        <div className="lg:hidden bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden shrink-0">
+        <div className="lg:hidden bg-white rounded-2xl border border-[#EDE4D8] shadow-sm overflow-hidden shrink-0">
           <button 
             onClick={() => setIsSourcesOpen(!isSourcesOpen)}
-            className="w-full p-4 flex items-center justify-between bg-gradient-to-b from-slate-50 to-white"
+            className="w-full p-4 flex items-center justify-between bg-[#FAF7F2]"
           >
-            <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-2">
-              Source Documents <span className="bg-blue-100 text-blue-700 py-0.5 px-2 rounded-full text-[10px]">{sourceNotes.length}</span>
+            <h3 className="text-xs font-bold text-[#8A7D73] uppercase tracking-wider flex items-center gap-2">
+              Source Documents <span className="bg-[#F5EFE6] text-[#C26D43] py-0.5 px-2 rounded-full text-[10px] font-bold border border-[#E5DACB]">{sourceNotes.length}</span>
             </h3>
-            {isSourcesOpen ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
+            {isSourcesOpen ? <ChevronUp className="w-5 h-5 text-[#8A7D73]" /> : <ChevronDown className="w-5 h-5 text-[#8A7D73]" />}
           </button>
           
           <AnimatePresence>
@@ -281,17 +515,17 @@ export default function TeacherReview({ onPublish, onBack }: TeacherReviewProps)
                 exit={{ height: 0 }}
                 className="overflow-hidden"
               >
-                <div className="p-4 space-y-3 bg-slate-50/50 border-t border-slate-100 max-h-60 overflow-y-auto">
+                <div className="p-4 space-y-3 bg-white border-t border-[#EDE4D8] max-h-60 overflow-y-auto">
                   {sourceNotes.map((note) => (
-                    <div key={note.id} className="flex items-center gap-4 p-3 rounded-xl border border-white bg-white shadow-sm">
-                      <div className="w-8 h-8 bg-red-50 text-red-500 rounded-lg flex items-center justify-center shrink-0">
+                    <div key={note.id} className="flex items-center gap-3 p-3 rounded-xl border border-[#EDE4D8] bg-[#FAF7F2]/50 shadow-xs">
+                      <div className="w-8 h-8 bg-[#F5EFE6] text-[#C26D43] rounded-lg flex items-center justify-center shrink-0">
                         <FileText className="w-4 h-4" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-slate-700 truncate">{note.title}</p>
-                        <p className="text-[10px] text-slate-400">By {note.authorName}</p>
+                        <p className="text-sm font-semibold text-[#2C1A12] truncate">{note.title}</p>
+                        <p className="text-[10px] text-[#8A7D73]">By {note.authorName}</p>
                       </div>
-                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                     </div>
                   ))}
                 </div>
@@ -301,42 +535,44 @@ export default function TeacherReview({ onPublish, onBack }: TeacherReviewProps)
         </div>
 
         {/* Left Panel - Sources (Desktop) */}
-        <aside className="hidden lg:flex w-80 flex-col mesh-card rounded-[2rem] border border-white/70 shadow-[0_24px_80px_rgba(15,23,42,0.08)] overflow-hidden shrink-0 relative">
-          <div className="p-5 border-b border-slate-100 bg-gradient-to-b from-slate-50 to-white">
-            <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-2">
-              Source Documents <span className="bg-blue-100 text-blue-700 py-0.5 px-2 rounded-full text-[10px]">{sourceNotes.length}</span>
+        <aside className="hidden lg:flex w-80 flex-col bg-white rounded-3xl border border-[#EDE4D8] shadow-sm overflow-hidden shrink-0 relative">
+          <div className="p-5 border-b border-[#EDE4D8] bg-[#FAF7F2]">
+            <h3 className="text-xs font-bold text-[#8A7D73] uppercase tracking-wider flex items-center gap-2">
+              Source Documents <span className="bg-[#F5EFE6] text-[#C26D43] py-0.5 px-2 rounded-full text-[10px] font-bold border border-[#E5DACB]">{sourceNotes.length}</span>
             </h3>
           </div>
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/50">
+          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#FAF7F2]/30">
             {sourceNotes.map((note, idx) => (
               <motion.div 
                 key={note.id}
                 initial={{ opacity: 0, y: 10 }} 
                 animate={{ opacity: 1, y: 0 }} 
                 transition={{ delay: 0.05 * idx }} 
-                className="flex items-center gap-4 p-3 rounded-xl border border-white bg-white shadow-sm hover:shadow-md hover:border-blue-100 transition-all cursor-pointer group"
+                className="flex items-center gap-3.5 p-3.5 rounded-2xl border border-[#EDE4D8] bg-white shadow-xs hover:border-[#C26D43]/40 hover:shadow-sm transition-all cursor-pointer group"
               >
-                <div className="w-10 h-10 bg-red-50 text-red-500 rounded-lg flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
+                <div className="w-10 h-10 bg-[#F5EFE6] text-[#C26D43] rounded-xl flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                   <FileText className="w-5 h-5" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-slate-700 truncate group-hover:text-blue-700 transition-colors">{note.title}</p>
-                  <p className="text-xs text-slate-400">By {note.authorName}</p>
+                  <p className="text-sm font-bold text-[#2C1A12] truncate group-hover:text-[#C26D43] transition-colors">{note.title}</p>
+                  <p className="text-xs text-[#8A7D73]">By {note.authorName}</p>
                 </div>
-                <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               </motion.div>
             ))}
           </div>
         </aside>
 
         {/* Right Panel - Editor */}
-        <section className="flex-1 flex flex-col mesh-card rounded-[2rem] border border-white/70 shadow-[0_24px_80px_rgba(15,23,42,0.08)] overflow-hidden relative min-h-[500px]">
+        <section className="flex-1 flex flex-col bg-white rounded-3xl border border-[#EDE4D8] shadow-sm overflow-hidden relative min-h-[500px]">
           
           {/* Editor Header */}
-          <div className="p-4 md:p-8 pb-0 border-b border-white/70 bg-gradient-to-b from-white/60 to-white/30 shrink-0">
+          <div className="p-4 md:p-8 pb-0 border-b border-[#EDE4D8] bg-[#FAF7F2]/40 shrink-0">
             <div className="flex items-center gap-3 mb-3">
-              <span className="px-2.5 py-1 bg-blue-100 text-blue-700 text-xs font-bold rounded-md uppercase tracking-wide">Draft</span>
-              <h3 className="text-sm font-medium text-slate-500">AI Generated Content</h3>
+              <span className="px-2.5 py-1 bg-[#F5EFE6] text-[#C26D43] text-xs font-bold rounded-lg border border-[#E5DACB] uppercase tracking-wide">
+                AI Master Draft
+              </span>
+              <h3 className="text-xs font-semibold text-[#8A7D73]">Curated from {sourceNotes.length} source materials</h3>
             </div>
             
             {isEditingNote ? (
@@ -345,171 +581,270 @@ export default function TeacherReview({ onPublish, onBack }: TeacherReviewProps)
                   type="text" 
                   value={noteTitle} 
                   onChange={(e) => setNoteTitle(e.target.value)}
-                  className="w-full text-2xl font-bold text-slate-800 p-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" 
+                  className="w-full text-2xl font-serif font-bold text-[#2C1A12] p-2.5 border border-[#EDE4D8] rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#C26D43]/20 focus:border-[#C26D43]" 
                 />
               </div>
             ) : (
-              <h2 className="text-2xl md:text-3xl font-bold text-slate-800 mb-6 md:mb-8 tracking-tight">{currentDraftNote.title}</h2>
+              <h2 className="text-2xl md:text-3xl font-serif font-bold text-[#2C1A12] mb-6 md:mb-8 tracking-tight">{currentDraftNote.title}</h2>
             )}
             
             {/* Editor Tabs */}
-            <div className="flex gap-2 bg-slate-100/80 p-1 rounded-xl">
+            <div className="flex gap-2 bg-[#FAF7F2] p-1.5 rounded-2xl border border-[#EDE4D8] overflow-x-auto">
               <button 
                 onClick={() => setActiveTab('master-note')}
-                className={`px-4 py-2.5 text-sm font-bold whitespace-nowrap rounded-lg transition-all ${activeTab === 'master-note' ? 'bg-white text-lagoon-500 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                className={`px-4 py-2.5 text-sm font-bold whitespace-nowrap rounded-xl transition-all cursor-pointer ${activeTab === 'master-note' ? 'bg-white text-[#2C1A12] shadow-sm border border-[#EDE4D8]' : 'text-[#6D6056] hover:text-[#2C1A12]'}`}
               >
                 Master Note
               </button>
               <button 
                 onClick={() => setActiveTab('important-questions')}
-                className={`px-4 py-2.5 text-sm font-bold whitespace-nowrap rounded-lg transition-all ${activeTab === 'important-questions' ? 'bg-white text-lagoon-500 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                className={`px-4 py-2.5 text-sm font-bold whitespace-nowrap rounded-xl transition-all cursor-pointer ${activeTab === 'important-questions' ? 'bg-white text-[#2C1A12] shadow-sm border border-[#EDE4D8]' : 'text-[#6D6056] hover:text-[#2C1A12]'}`}
               >
-                Important Questions
+                Important Questions ({currentDraftNote.importantQuestions?.length || 0})
               </button>
               <button 
                 onClick={() => setActiveTab('quiz-flashcards')}
-                className={`px-4 py-2.5 text-sm font-bold whitespace-nowrap rounded-lg transition-all ${activeTab === 'quiz-flashcards' ? 'bg-white text-lagoon-500 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                className={`px-4 py-2.5 text-sm font-bold whitespace-nowrap rounded-xl transition-all cursor-pointer ${activeTab === 'quiz-flashcards' ? 'bg-white text-[#2C1A12] shadow-sm border border-[#EDE4D8]' : 'text-[#6D6056] hover:text-[#2C1A12]'}`}
               >
-                Quiz & Flashcards
+                Quiz & Flashcards ({currentDraftNote.quiz?.length || 0} / {currentDraftNote.flashcards?.length || 0})
               </button>
             </div>
           </div>
 
           {/* Editor Content */}
-          <div className="flex-1 overflow-y-auto p-4 md:p-8 max-w-4xl mx-auto w-full pb-32">
+          <div className="flex-1 overflow-y-auto p-4 md:p-8 max-w-4xl mx-auto w-full pb-36">
             
             {activeTab === 'master-note' && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="prose prose-slate prose-blue max-w-none">
-                <div className="flex justify-between items-center mb-6">
-                  <h3 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-orange-500" /> Synthesized Material
-                  </h3>
-                  {isEditingNote ? (
-                    <button 
-                      onClick={handleSaveNote} 
-                      className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors flex items-center gap-2 text-sm font-bold"
-                    >
-                      <Save className="w-4 h-4" /> Save Content
-                    </button>
-                  ) : (
-                    <button 
-                      onClick={() => setIsEditingNote(true)} 
-                      className="px-4 py-2 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-600 flex items-center gap-2 text-sm font-bold"
-                    >
-                      <Edit2 className="w-4 h-4" /> Edit Note
-                    </button>
-                  )}
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#EDE4D8]">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-5 h-5 text-[#C26D43]" />
+                    <h3 className="font-serif text-xl font-bold text-[#2C1A12]">Synthesized Study Note</h3>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {/* View Switcher */}
+                    <div className="flex items-center bg-[#FAF7F2] border border-[#EDE4D8] p-1 rounded-xl text-xs font-bold">
+                      <button
+                        onClick={() => setMarkdownView('formatted')}
+                        className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer ${markdownView === 'formatted' ? 'bg-white text-[#2C1A12] shadow-xs' : 'text-[#8A7D73] hover:text-[#2C1A12]'}`}
+                      >
+                        <Eye className="w-3.5 h-3.5 text-[#C26D43]" /> Formatted
+                      </button>
+                      <button
+                        onClick={() => setMarkdownView('raw')}
+                        className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer ${markdownView === 'raw' ? 'bg-white text-[#2C1A12] shadow-xs' : 'text-[#8A7D73] hover:text-[#2C1A12]'}`}
+                      >
+                        <Code className="w-3.5 h-3.5 text-[#C26D43]" /> Raw Markdown
+                      </button>
+                    </div>
+
+                    {isEditingNote ? (
+                      <button 
+                        onClick={handleSaveNote} 
+                        className="px-4 py-2 bg-[#684736] hover:bg-[#58392B] text-white rounded-xl transition-colors flex items-center gap-1.5 text-xs font-bold shadow-sm cursor-pointer"
+                      >
+                        <Save className="w-3.5 h-3.5" /> Save Content
+                      </button>
+                    ) : (
+                      <button 
+                        onClick={() => setIsEditingNote(true)} 
+                        className="px-4 py-2 border border-[#EDE4D8] bg-white hover:bg-[#FAF7F2] text-[#2C1A12] rounded-xl flex items-center gap-1.5 text-xs font-bold shadow-xs transition-colors cursor-pointer"
+                      >
+                        <Edit2 className="w-3.5 h-3.5 text-[#C26D43]" /> Edit Note
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {isEditingNote ? (
-                  <textarea 
-                    value={noteContent}
-                    onChange={(e) => setNoteContent(e.target.value)}
-                    className="w-full h-96 p-4 border border-slate-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono text-sm leading-relaxed"
-                  />
-                ) : (
-                  <div className="bg-slate-50/50 border border-slate-100 rounded-2xl p-6 md:p-8 text-slate-700 whitespace-pre-wrap leading-relaxed">
-                    {currentDraftNote.content}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between text-xs text-[#8A7D73]">
+                      <span>Markdown supported: # Headings, **bold**, *italic*, - lists, `code`, ```blocks```</span>
+                      <span className="font-mono">{noteContent.length} characters</span>
+                    </div>
+                    <textarea 
+                      value={noteContent}
+                      onChange={(e) => setNoteContent(e.target.value)}
+                      rows={18}
+                      className="w-full p-5 border border-[#EDE4D8] bg-[#FAF7F2]/40 rounded-2xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C26D43]/20 focus:border-[#C26D43] font-mono text-sm leading-relaxed text-[#2C1A12]"
+                    />
                   </div>
+                ) : (
+                  markdownView === 'formatted' ? (
+                    <div className="bg-[#FAF7F2]/40 border border-[#EDE4D8] rounded-3xl p-6 md:p-10 shadow-xs">
+                      {renderFormattedMarkdown(currentDraftNote.content)}
+                    </div>
+                  ) : (
+                    <pre className="bg-[#2C1A12] text-[#FAF7F2] border border-[#3E261B] rounded-2xl p-6 overflow-x-auto font-mono text-xs leading-relaxed">
+                      <code>{currentDraftNote.content}</code>
+                    </pre>
+                  )
                 )}
               </motion.div>
             )}
 
             {activeTab === 'important-questions' && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="font-serif text-xl font-bold text-[#2C1A12]">High-Yield Exam Questions</h3>
+                    <p className="text-xs text-[#8A7D73] mt-0.5">Key conceptual review questions synthesized from lecture topics.</p>
+                  </div>
+                  {!showAddQuestion && (
+                    <button 
+                      onClick={() => setShowAddQuestion(true)} 
+                      className="px-4 py-2 bg-[#684736] hover:bg-[#58392B] text-white rounded-xl text-xs font-bold shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add Question
+                    </button>
+                  )}
+                </div>
+
                 {(currentDraftNote.importantQuestions || []).map((q, idx) => (
-                  <div key={idx} className={`bg-white border ${editingQuestion === idx ? 'border-blue-400 ring-4 ring-blue-50' : 'border-slate-200'} rounded-2xl p-6 shadow-sm transition-all`}>
+                  <div key={idx} className={`bg-white border ${editingQuestion === idx ? 'border-[#C26D43] ring-2 ring-[#C26D43]/20' : 'border-[#EDE4D8]'} rounded-2xl p-5 shadow-xs transition-all`}>
                     {editingQuestion === idx ? (
-                      <div className="space-y-4">
-                        <input 
-                          type="text" 
-                          value={editQText} 
-                          onChange={(e) => setEditQText(e.target.value)}
-                          className="w-full font-bold text-slate-800 text-lg p-2 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500" 
-                        />
-                        <textarea 
-                          value={editQAns} 
-                          onChange={(e) => setEditQAns(e.target.value)}
-                          className="w-full text-slate-600 p-2 border border-slate-200 rounded-lg h-24 focus:outline-none focus:border-blue-500"
-                        />
-                        <div className="flex justify-end gap-2">
-                          <button onClick={() => setEditingQuestion(null)} className="px-4 py-2 text-slate-500 hover:bg-slate-100 rounded-lg font-medium text-sm transition-colors">Cancel</button>
-                          <button onClick={() => handleSaveQuestion(idx)} className="px-4 py-2 bg-blue-600 text-white hover:bg-blue-700 rounded-lg font-medium text-sm transition-colors flex items-center gap-2"><Save className="w-4 h-4" /> Save</button>
+                      <div className="space-y-3">
+                        <div>
+                          <label className="block text-[11px] font-bold text-[#8A7D73] uppercase tracking-wider mb-1">Question Prompt</label>
+                          <input 
+                            type="text" 
+                            value={editQText} 
+                            onChange={(e) => setEditQText(e.target.value)}
+                            className="w-full font-serif font-bold text-[#2C1A12] text-base p-2.5 border border-[#EDE4D8] rounded-xl focus:outline-none focus:border-[#C26D43] bg-[#FAF7F2]" 
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-[#8A7D73] uppercase tracking-wider mb-1">Answer / Model Solution</label>
+                          <textarea 
+                            value={editQAns} 
+                            onChange={(e) => setEditQAns(e.target.value)}
+                            rows={3}
+                            className="w-full text-sm text-[#4A3B32] p-2.5 border border-[#EDE4D8] rounded-xl focus:outline-none focus:border-[#C26D43] bg-[#FAF7F2]"
+                          />
+                        </div>
+                        <div className="flex justify-end gap-2 pt-2">
+                          <button onClick={() => setEditingQuestion(null)} className="px-3.5 py-1.5 text-xs text-[#8A7D73] hover:bg-[#FAF7F2] rounded-xl font-semibold transition-colors cursor-pointer">Cancel</button>
+                          <button onClick={() => handleSaveQuestion(idx)} className="px-4 py-1.5 bg-[#684736] text-white hover:bg-[#58392B] rounded-xl font-bold text-xs transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"><Save className="w-3.5 h-3.5" /> Save Question</button>
                         </div>
                       </div>
                     ) : (
                       <>
-                        <div className="flex justify-between items-start mb-2">
-                          <h4 className="font-bold text-slate-800 text-lg">Q{idx + 1}. {q.question}</h4>
-                          <div className="flex items-center gap-1">
-                            <button onClick={() => handleEditQuestionStart(idx)} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all"><Edit2 className="w-4 h-4" /></button>
-                            <button onClick={() => handleDeleteQuestion(idx)} className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all"><Trash2 className="w-4 h-4" /></button>
+                        <div className="flex justify-between items-start gap-3 mb-2">
+                          <h4 className="font-serif font-bold text-[#2C1A12] text-base">
+                            <span className="text-[#C26D43] mr-1.5">Q{idx + 1}.</span> {q.question}
+                          </h4>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button onClick={() => handleEditQuestionStart(idx)} title="Edit Question" className="p-1.5 text-[#8A7D73] hover:text-[#C26D43] hover:bg-[#F5EFE6] rounded-lg transition-all cursor-pointer"><Edit2 className="w-4 h-4" /></button>
+                            <button onClick={() => handleDeleteQuestion(idx)} title="Delete Question" className="p-1.5 text-[#8A7D73] hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer"><Trash2 className="w-4 h-4" /></button>
                           </div>
                         </div>
-                        <p className="text-slate-600 leading-relaxed">{q.answer}</p>
+                        <p className="text-sm text-[#4A3B32] leading-relaxed pl-6 border-l-2 border-[#EDE4D8]">{q.answer}</p>
                       </>
                     )}
                   </div>
                 ))}
                 
-                {showAddQuestion ? (
-                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="bg-blue-50 border border-blue-200 rounded-2xl p-6 shadow-sm">
-                    <div className="space-y-4">
-                      <input 
-                        type="text" 
-                        placeholder="Enter question title..." 
-                        value={newQText}
-                        onChange={(e) => setNewQText(e.target.value)}
-                        className="w-full font-bold text-slate-800 text-lg p-3 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 bg-white" 
-                      />
-                      <textarea 
-                        placeholder="Enter question answer..." 
-                        value={newQAns}
-                        onChange={(e) => setNewQAns(e.target.value)}
-                        className="w-full text-slate-600 p-3 border border-slate-200 rounded-xl h-24 focus:outline-none focus:border-blue-500 bg-white"
-                      ></textarea>
-                      <div className="flex justify-end gap-2">
-                        <button onClick={() => setShowAddQuestion(false)} className="px-4 py-2 text-slate-500 hover:bg-blue-100 rounded-lg font-medium text-sm transition-colors">Cancel</button>
-                        <button onClick={handleAddQuestion} className="px-4 py-2 bg-blue-600 text-white hover:bg-blue-700 rounded-lg font-medium text-sm transition-colors flex items-center gap-2"><Plus className="w-4 h-4" /> Add Question</button>
-                      </div>
+                {showAddQuestion && (
+                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="bg-[#FAF7F2] border border-[#EDE4D8] rounded-2xl p-5 shadow-sm space-y-3">
+                    <h4 className="font-serif font-bold text-[#2C1A12] text-sm">Add New Important Question</h4>
+                    <input 
+                      type="text" 
+                      placeholder="Enter question prompt..." 
+                      value={newQText}
+                      onChange={(e) => setNewQText(e.target.value)}
+                      className="w-full font-bold text-[#2C1A12] text-sm p-3 border border-[#EDE4D8] rounded-xl focus:outline-none focus:border-[#C26D43] bg-white" 
+                    />
+                    <textarea 
+                      placeholder="Enter comprehensive answer or rubric..." 
+                      value={newQAns}
+                      onChange={(e) => setNewQAns(e.target.value)}
+                      rows={3}
+                      className="w-full text-xs text-[#4A3B32] p-3 border border-[#EDE4D8] rounded-xl focus:outline-none focus:border-[#C26D43] bg-white"
+                    />
+                    <div className="flex justify-end gap-2 pt-2">
+                      <button onClick={() => setShowAddQuestion(false)} className="px-3.5 py-1.5 text-xs text-[#8A7D73] hover:bg-[#EDE4D8] rounded-xl font-semibold transition-colors cursor-pointer">Cancel</button>
+                      <button onClick={handleAddQuestion} className="px-4 py-1.5 bg-[#684736] text-white hover:bg-[#58392B] rounded-xl font-bold text-xs transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"><Plus className="w-3.5 h-3.5" /> Save Question</button>
                     </div>
                   </motion.div>
-                ) : (
-                  <button onClick={() => setShowAddQuestion(true)} className="w-full py-4 border-2 border-dashed border-slate-300 rounded-2xl text-slate-500 font-bold hover:bg-slate-50 hover:border-blue-400 hover:text-blue-600 transition-colors flex items-center justify-center gap-2">
-                    <Plus className="w-5 h-5" /> Add Custom Question
-                  </button>
                 )}
               </motion.div>
             )}
 
             {activeTab === 'quiz-flashcards' && (
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-10">
-                {/* Flashcards */}
+                {/* ── Flashcards ── */}
                 <div>
-                  <h3 className="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-orange-500" /> Generated Flashcards
-                  </h3>
+                  <div className="flex items-center justify-between mb-4">
+                    <div>
+                      <h3 className="font-serif text-lg font-bold text-[#2C1A12] flex items-center gap-2">
+                        <Sparkles className="w-5 h-5 text-[#C26D43]" /> Study Flashcards
+                      </h3>
+                      <p className="text-xs text-[#8A7D73]">Interactive spaced repetition cards for rapid recall.</p>
+                    </div>
+                    {!showAddFlashcard && (
+                      <button
+                        onClick={() => setShowAddFlashcard(true)}
+                        className="px-3.5 py-2 bg-[#684736] hover:bg-[#58392B] text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Add Flashcard
+                      </button>
+                    )}
+                  </div>
+
+                  {showAddFlashcard && (
+                    <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="mb-6 p-5 bg-[#FAF7F2] border border-[#EDE4D8] rounded-2xl shadow-sm space-y-3">
+                      <h4 className="font-serif font-bold text-sm text-[#2C1A12]">Create New Flashcard</h4>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-bold text-[#8A7D73] uppercase mb-1">Front (Concept / Term)</label>
+                          <input
+                            type="text"
+                            placeholder="e.g. Heuristic Search"
+                            value={newFlashFront}
+                            onChange={(e) => setNewFlashFront(e.target.value)}
+                            className="w-full p-2.5 bg-white border border-[#EDE4D8] rounded-xl text-sm font-semibold text-[#2C1A12] focus:outline-none focus:border-[#C26D43]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-[#8A7D73] uppercase mb-1">Back (Explanation / Definition)</label>
+                          <textarea
+                            placeholder="e.g. An AI search algorithm using domain-specific estimates..."
+                            value={newFlashBack}
+                            onChange={(e) => setNewFlashBack(e.target.value)}
+                            rows={2}
+                            className="w-full p-2.5 bg-white border border-[#EDE4D8] rounded-xl text-xs text-[#4A3B32] focus:outline-none focus:border-[#C26D43]"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex justify-end gap-2 pt-2">
+                        <button onClick={() => setShowAddFlashcard(false)} className="px-3.5 py-1.5 text-xs text-[#8A7D73] hover:bg-[#EDE4D8] rounded-xl font-semibold cursor-pointer">Cancel</button>
+                        <button onClick={handleAddFlashcard} className="px-4 py-1.5 bg-[#684736] text-white hover:bg-[#58392B] rounded-xl font-bold text-xs cursor-pointer shadow-xs flex items-center gap-1.5"><Plus className="w-3.5 h-3.5" /> Save Flashcard</button>
+                      </div>
+                    </motion.div>
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {(currentDraftNote.flashcards || []).map((fc, idx) => (
-                      <div key={idx} className="relative aspect-video" style={{ minHeight: '160px' }}>
+                      <div key={idx} className="relative aspect-video" style={{ minHeight: '170px' }}>
                         {editingFlashcard === idx ? (
-                          <div className="absolute inset-0 bg-white border-2 border-blue-400 rounded-2xl p-4 flex flex-col gap-3 shadow-sm z-10">
+                          <div className="absolute inset-0 bg-white border-2 border-[#C26D43] rounded-2xl p-4 flex flex-col gap-2.5 shadow-sm z-10">
                             <input 
                               type="text" 
                               value={editFlashFront} 
                               onChange={(e) => setEditFlashFront(e.target.value)}
-                              className="w-full font-bold text-slate-800 p-2 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 text-sm" 
+                              className="w-full font-bold text-[#2C1A12] p-2 border border-[#EDE4D8] rounded-lg focus:outline-none focus:border-[#C26D43] text-sm" 
                               placeholder="Front (Term)" 
                             />
                             <textarea 
                               value={editFlashBack} 
                               onChange={(e) => setEditFlashBack(e.target.value)}
-                              className="w-full text-slate-600 p-2 border border-slate-200 rounded-lg flex-1 resize-none focus:outline-none focus:border-blue-500 text-xs" 
+                              className="w-full text-[#4A3B32] p-2 border border-[#EDE4D8] rounded-lg flex-1 resize-none focus:outline-none focus:border-[#C26D43] text-xs" 
                               placeholder="Back (Definition)"
                             />
                             <div className="flex justify-end gap-2 mt-auto">
-                              <button onClick={() => setEditingFlashcard(null)} className="px-3 py-1.5 text-slate-500 hover:bg-slate-100 rounded-lg font-medium text-xs transition-colors">Cancel</button>
-                              <button onClick={() => handleSaveFlashcard(idx)} className="px-3 py-1.5 bg-blue-600 text-white hover:bg-blue-700 rounded-lg font-medium text-xs transition-colors flex items-center gap-1"><Save className="w-3 h-3" /> Save</button>
+                              <button onClick={() => setEditingFlashcard(null)} className="px-3 py-1 text-[#8A7D73] hover:bg-[#FAF7F2] rounded-lg font-semibold text-xs cursor-pointer">Cancel</button>
+                              <button onClick={() => handleSaveFlashcard(idx)} className="px-3 py-1 bg-[#684736] text-white hover:bg-[#58392B] rounded-lg font-bold text-xs cursor-pointer flex items-center gap-1"><Save className="w-3 h-3" /> Save</button>
                             </div>
                           </div>
                         ) : (
@@ -522,29 +857,49 @@ export default function TeacherReview({ onPublish, onBack }: TeacherReviewProps)
                               animate={{ rotateY: flippedCards[idx] ? 180 : 0 }}
                             >
                               {/* Front */}
-                              <div className="absolute inset-0 backface-hidden bg-gradient-to-br from-indigo-50 to-blue-50 border border-blue-100 rounded-2xl p-6 flex flex-col justify-center items-center text-center shadow-sm hover:shadow-md transition-shadow">
-                                <button 
-                                  onClick={(e) => { e.stopPropagation(); handleEditFlashcardStart(idx); }} 
-                                  className="absolute top-3 right-3 p-1.5 text-blue-400 hover:text-blue-600 hover:bg-blue-100 rounded-lg transition-colors"
-                                >
-                                  <Edit2 className="w-4 h-4" />
-                                </button>
-                                <span className="text-[10px] font-semibold text-blue-500 mb-2 uppercase tracking-wider">Front (Click to flip)</span>
-                                <h4 className="font-bold text-slate-800 text-base md:text-lg">{fc.front}</h4>
+                              <div className="absolute inset-0 backface-hidden bg-gradient-to-br from-white to-[#F5EFE6] border border-[#EDE4D8] rounded-2xl p-5 flex flex-col justify-center items-center text-center shadow-xs hover:border-[#C26D43]/40 transition-all">
+                                <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
+                                  <button 
+                                    onClick={(e) => { e.stopPropagation(); handleEditFlashcardStart(idx); }} 
+                                    title="Edit Flashcard"
+                                    className="p-1.5 text-[#8A7D73] hover:text-[#C26D43] hover:bg-white rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    <Edit2 className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button 
+                                    onClick={(e) => { e.stopPropagation(); handleDeleteFlashcard(idx); }} 
+                                    title="Delete Flashcard"
+                                    className="p-1.5 text-[#8A7D73] hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                                <span className="text-[10px] font-bold text-[#C26D43] mb-2 uppercase tracking-wider">Front &bull; Click to flip</span>
+                                <h4 className="font-serif font-bold text-[#2C1A12] text-base md:text-lg">{fc.front}</h4>
                               </div>
                               {/* Back */}
                               <div 
-                                className="absolute inset-0 backface-hidden bg-gradient-to-br from-slate-800 to-slate-900 border border-slate-700 rounded-2xl p-6 flex flex-col justify-center items-center text-center shadow-lg" 
+                                className="absolute inset-0 backface-hidden bg-[#2C1A12] border border-[#3E261B] rounded-2xl p-5 flex flex-col justify-center items-center text-center shadow-md" 
                                 style={{ transform: 'rotateY(180deg)' }}
                               >
-                                <button 
-                                  onClick={(e) => { e.stopPropagation(); handleEditFlashcardStart(idx); }} 
-                                  className="absolute top-3 right-3 p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors"
-                                >
-                                  <Edit2 className="w-4 h-4" />
-                                </button>
-                                <span className="text-[10px] font-semibold text-slate-400 mb-2 uppercase tracking-wider">Back</span>
-                                <p className="font-medium text-white text-xs md:text-sm leading-relaxed">{fc.back}</p>
+                                <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
+                                  <button 
+                                    onClick={(e) => { e.stopPropagation(); handleEditFlashcardStart(idx); }} 
+                                    title="Edit Flashcard"
+                                    className="p-1.5 text-[#8A7D73] hover:text-white hover:bg-[#3E261B] rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    <Edit2 className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button 
+                                    onClick={(e) => { e.stopPropagation(); handleDeleteFlashcard(idx); }} 
+                                    title="Delete Flashcard"
+                                    className="p-1.5 text-[#8A7D73] hover:text-rose-400 hover:bg-rose-950/40 rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                                <span className="text-[10px] font-bold text-[#C26D43] mb-2 uppercase tracking-wider">Back Definition</span>
+                                <p className="font-medium text-[#FAF7F2] text-xs md:text-sm leading-relaxed">{fc.back}</p>
                               </div>
                             </motion.div>
                           </div>
@@ -554,23 +909,92 @@ export default function TeacherReview({ onPublish, onBack }: TeacherReviewProps)
                   </div>
                 </div>
                 
-                {/* Practice Quiz */}
-                <div>
-                  <h3 className="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-orange-500" /> Practice Quiz (MCQs)
-                  </h3>
-                  <div className="space-y-6">
-                    {(currentDraftNote.quiz || []).map((qz, idx) => (
-                      <div key={idx} className={`bg-white border ${editingQuiz === idx ? 'border-blue-400 ring-4 ring-blue-50' : 'border-slate-200'} rounded-2xl p-6 shadow-sm transition-all`}>
-                        {editingQuiz === idx ? (
-                          <div className="space-y-4">
-                            <input 
-                              type="text" 
-                              value={editQuizQuestion} 
-                              onChange={(e) => setEditQuizQuestion(e.target.value)}
-                              className="w-full font-bold text-slate-800 text-lg p-2 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500" 
+                {/* ── Practice Quiz ── */}
+                <div className="pt-6 border-t border-[#EDE4D8]">
+                  <div className="flex items-center justify-between mb-4">
+                    <div>
+                      <h3 className="font-serif text-lg font-bold text-[#2C1A12] flex items-center gap-2">
+                        <Sparkles className="w-5 h-5 text-[#C26D43]" /> Practice Quiz (MCQs)
+                      </h3>
+                      <p className="text-xs text-[#8A7D73]">Multiple-choice assessment questions for student self-testing.</p>
+                    </div>
+                    {!showAddQuiz && (
+                      <button
+                        onClick={() => setShowAddQuiz(true)}
+                        className="px-3.5 py-2 bg-[#684736] hover:bg-[#58392B] text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Add Quiz Question
+                      </button>
+                    )}
+                  </div>
+
+                  {showAddQuiz && (
+                    <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="mb-6 p-5 bg-[#FAF7F2] border border-[#EDE4D8] rounded-2xl shadow-sm space-y-3">
+                      <h4 className="font-serif font-bold text-sm text-[#2C1A12]">Create New Quiz Question</h4>
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#8A7D73] uppercase mb-1">Question Prompt</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Which algorithm guarantees an optimal solution in tree search?"
+                          value={newQuizQuestion}
+                          onChange={(e) => setNewQuizQuestion(e.target.value)}
+                          className="w-full p-2.5 bg-white border border-[#EDE4D8] rounded-xl text-sm font-semibold text-[#2C1A12] focus:outline-none focus:border-[#C26D43]"
+                        />
+                      </div>
+
+                      <div className="space-y-2">
+                        <label className="block text-[11px] font-bold text-[#8A7D73] uppercase">Options & Select Correct Answer</label>
+                        {newQuizOptions.map((opt, oIdx) => (
+                          <div key={oIdx} className="flex items-center gap-2">
+                            <input
+                              type="radio"
+                              name="new-quiz-correct-choice"
+                              checked={newQuizAnswer === opt && opt !== ''}
+                              onChange={() => setNewQuizAnswer(opt)}
+                              className="w-4 h-4 accent-[#C26D43] cursor-pointer"
+                              title="Mark as correct answer"
                             />
+                            <input
+                              type="text"
+                              placeholder={`Option ${String.fromCharCode(65 + oIdx)}...`}
+                              value={opt}
+                              onChange={(e) => {
+                                const updated = [...newQuizOptions];
+                                updated[oIdx] = e.target.value;
+                                setNewQuizOptions(updated);
+                                if (newQuizAnswer === opt) {
+                                  setNewQuizAnswer(e.target.value);
+                                }
+                              }}
+                              className="flex-1 p-2 bg-white border border-[#EDE4D8] rounded-xl text-xs text-[#2C1A12] focus:outline-none focus:border-[#C26D43]"
+                            />
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex justify-end gap-2 pt-2">
+                        <button onClick={() => setShowAddQuiz(false)} className="px-3.5 py-1.5 text-xs text-[#8A7D73] hover:bg-[#EDE4D8] rounded-xl font-semibold cursor-pointer">Cancel</button>
+                        <button onClick={handleAddQuiz} className="px-4 py-1.5 bg-[#684736] text-white hover:bg-[#58392B] rounded-xl font-bold text-xs cursor-pointer shadow-xs flex items-center gap-1.5"><Plus className="w-3.5 h-3.5" /> Save Question</button>
+                      </div>
+                    </motion.div>
+                  )}
+
+                  <div className="space-y-4">
+                    {(currentDraftNote.quiz || []).map((qz, idx) => (
+                      <div key={idx} className={`bg-white border ${editingQuiz === idx ? 'border-[#C26D43] ring-2 ring-[#C26D43]/20' : 'border-[#EDE4D8]'} rounded-2xl p-5 shadow-xs transition-all`}>
+                        {editingQuiz === idx ? (
+                          <div className="space-y-3">
+                            <div>
+                              <label className="block text-[11px] font-bold text-[#8A7D73] uppercase mb-1">Question Prompt</label>
+                              <input 
+                                type="text" 
+                                value={editQuizQuestion} 
+                                onChange={(e) => setEditQuizQuestion(e.target.value)}
+                                className="w-full font-serif font-bold text-[#2C1A12] text-base p-2.5 border border-[#EDE4D8] rounded-xl focus:outline-none focus:border-[#C26D43] bg-[#FAF7F2]" 
+                              />
+                            </div>
                             <div className="space-y-2">
+                              <label className="block text-[11px] font-bold text-[#8A7D73] uppercase">Options & Radio Correct Answer</label>
                               {editQuizOptions.map((opt, oIdx) => (
                                 <div key={oIdx} className="flex items-center gap-2">
                                   <input 
@@ -578,7 +1002,7 @@ export default function TeacherReview({ onPublish, onBack }: TeacherReviewProps)
                                     name={`correct-answer-${idx}`} 
                                     checked={editQuizAnswer === opt}
                                     onChange={() => setEditQuizAnswer(opt)}
-                                    className="w-4 h-4 text-blue-600" 
+                                    className="w-4 h-4 accent-[#C26D43] cursor-pointer" 
                                   />
                                   <input 
                                     type="text" 
@@ -591,34 +1015,46 @@ export default function TeacherReview({ onPublish, onBack }: TeacherReviewProps)
                                         setEditQuizAnswer(e.target.value);
                                       }
                                     }}
-                                    className="flex-1 p-2 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 text-sm" 
+                                    className="flex-1 p-2 bg-[#FAF7F2] border border-[#EDE4D8] rounded-xl focus:outline-none focus:border-[#C26D43] text-xs text-[#2C1A12]" 
                                   />
                                 </div>
                               ))}
                             </div>
-                            <div className="flex justify-end gap-2">
-                              <button onClick={() => setEditingQuiz(null)} className="px-4 py-2 text-slate-500 hover:bg-slate-100 rounded-lg font-medium text-sm transition-colors">Cancel</button>
-                              <button onClick={() => handleSaveQuiz(idx)} className="px-4 py-2 bg-blue-600 text-white hover:bg-blue-700 rounded-lg font-medium text-sm transition-colors flex items-center gap-2"><Save className="w-4 h-4" /> Save</button>
+                            <div className="flex justify-end gap-2 pt-2">
+                              <button onClick={() => setEditingQuiz(null)} className="px-3.5 py-1.5 text-xs text-[#8A7D73] hover:bg-[#FAF7F2] rounded-xl font-semibold cursor-pointer">Cancel</button>
+                              <button onClick={() => handleSaveQuiz(idx)} className="px-4 py-1.5 bg-[#684736] text-white hover:bg-[#58392B] rounded-xl font-bold text-xs cursor-pointer flex items-center gap-1.5 shadow-xs"><Save className="w-3.5 h-3.5" /> Save</button>
                             </div>
                           </div>
                         ) : (
                           <>
-                            <div className="flex justify-between items-start mb-4">
-                              <h4 className="font-bold text-slate-800">{idx + 1}. {qz.question}</h4>
-                              <button 
-                                onClick={() => handleEditQuizStart(idx)} 
-                                className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                              >
-                                <Edit2 className="w-4 h-4" />
-                              </button>
+                            <div className="flex justify-between items-start gap-3 mb-3">
+                              <h4 className="font-serif font-bold text-[#2C1A12] text-base">
+                                <span className="text-[#C26D43] mr-1.5">{idx + 1}.</span> {qz.question}
+                              </h4>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button 
+                                  onClick={() => handleEditQuizStart(idx)} 
+                                  title="Edit Quiz Question"
+                                  className="p-1.5 text-[#8A7D73] hover:text-[#C26D43] hover:bg-[#F5EFE6] rounded-lg transition-colors cursor-pointer"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button 
+                                  onClick={() => handleDeleteQuiz(idx)} 
+                                  title="Delete Quiz Question"
+                                  className="p-1.5 text-[#8A7D73] hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                               {qz.options.map((opt, oIdx) => {
                                 const isCorrect = opt === qz.answer;
                                 return (
                                   <div 
                                     key={oIdx} 
-                                    className={`p-3 border rounded-xl flex justify-between items-center transition-colors text-sm ${isCorrect ? 'border-emerald-500 bg-emerald-50/50 text-emerald-800 font-medium' : 'border-slate-200 bg-slate-50 text-slate-700'}`}
+                                    className={`p-3 border rounded-xl flex justify-between items-center transition-colors text-xs ${isCorrect ? 'border-emerald-500 bg-emerald-50/70 text-emerald-900 font-bold' : 'border-[#EDE4D8] bg-[#FAF7F2] text-[#4A3B32]'}`}
                                   >
                                     <span>{opt}</span>
                                     {isCorrect && <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />}
@@ -638,12 +1074,12 @@ export default function TeacherReview({ onPublish, onBack }: TeacherReviewProps)
           </div>
 
           {/* Floating Actions */}
-          <div className="absolute bottom-0 inset-x-0 p-4 md:p-6 bg-white/80 backdrop-blur-xl border-t border-slate-200/60 flex items-center justify-end gap-3 md:gap-4 z-10">
+          <div className="absolute bottom-0 inset-x-0 p-4 md:p-6 bg-white/95 backdrop-blur-xl border-t border-[#EDE4D8] flex items-center justify-end gap-3 md:gap-4 z-10 shadow-lg">
             <div className="pointer-events-auto flex items-center gap-3 md:gap-4 w-full sm:w-auto">
               <button 
                 onClick={onBack} 
                 disabled={isRegenerating}
-                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 md:px-5 py-3 md:py-4 bg-white border border-slate-200 text-slate-600 rounded-xl font-semibold hover:bg-slate-50 hover:text-slate-900 shadow-sm transition-all hover:shadow text-sm md:text-base disabled:opacity-50"
+                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 md:px-5 py-3 bg-white border border-[#EDE4D8] text-[#6D6056] rounded-xl font-bold hover:bg-[#FAF7F2] hover:text-[#2C1A12] shadow-xs transition-all text-sm disabled:opacity-50 cursor-pointer"
               >
                 <X className="w-4 h-4" /> <span className="hidden sm:inline">Back to Upload</span>
                 <span className="sm:hidden">Back</span>
@@ -652,19 +1088,19 @@ export default function TeacherReview({ onPublish, onBack }: TeacherReviewProps)
               <button 
                 onClick={handleRegenerateClick} 
                 disabled={isRegenerating}
-                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 md:px-5 py-3 md:py-4 bg-white border border-slate-200 text-slate-600 rounded-xl font-semibold hover:bg-slate-50 hover:text-slate-900 shadow-sm transition-all hover:shadow text-sm md:text-base disabled:opacity-50"
+                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 md:px-5 py-3 bg-white border border-[#EDE4D8] text-[#6D6056] rounded-xl font-bold hover:bg-[#FAF7F2] hover:text-[#2C1A12] shadow-xs transition-all text-sm disabled:opacity-50 cursor-pointer"
               >
-                <RefreshCw className={`w-4 h-4 ${isRegenerating ? 'animate-spin' : ''}`} /> 
+                <RefreshCw className={`w-4 h-4 text-[#C26D43] ${isRegenerating ? 'animate-spin' : ''}`} /> 
                 <span>{isRegenerating ? 'Regenerating...' : 'Regenerate'}</span>
               </button>
               
               <button 
                 onClick={handlePublishClick}
                 disabled={isRegenerating}
-                className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white px-6 md:px-8 py-3 md:py-4 rounded-xl font-bold shadow-lg shadow-orange-500/25 transition-all hover:shadow-xl hover:shadow-orange-500/40 hover:-translate-y-0.5 active:translate-y-0 text-sm md:text-base disabled:opacity-50"
+                className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-[#684736] hover:bg-[#58392B] text-white px-6 md:px-8 py-3 rounded-xl font-bold shadow-md hover:shadow-lg transition-all active:scale-95 text-sm md:text-base disabled:opacity-50 cursor-pointer"
               >
-                <CheckCircle2 className="w-5 h-5" />
-                PUBLISH <span className="hidden sm:inline">& DISTRIBUTE</span>
+                <CheckCircle2 className="w-5 h-5 text-[#F6C2A7]" />
+                Publish & Distribute
               </button>
             </div>
           </div>
